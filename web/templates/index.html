@@ -3,125 +3,161 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Autonomous AI Product & Engineering Agent</title>
+  <title>OpsFlow Agent — Autonomous Product &amp; Engineering Control Plane</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <!--
-    web/templates/index.html — Multi-Role Control Plane & Audit UI
-    WHAT: Single-page operational workspace showing case threads, classification
-          shifts, locked PRD decisions & conflict diffs, sandbox PR diffs,
-          audit traces, RBAC role switching, and live failure injection.
-    WHY:  Enables transparent inspection of every agent decision during live demos.
+    web/templates/index.html — User-Friendly Operational Console
+    WHAT: Single-page interface for submitting natural-language issues/requests,
+          collaborating across requester/stakeholder/engineering threads,
+          reviewing PRDs, conflicts, syntax-highlighted PR diffs, audit traces,
+          and running system evaluations.
+    WHY:  Translates complex agent state (facts, locked decisions, RBAC gates,
+          reclassifications, and tool telemetry) into human-readable cards and
+          clear next-action guidance instead of raw JSON dumps.
   -->
   <header class="topbar">
     <div class="brand">
-      <span class="dot"></span>
+      <span class="dot" id="healthDot"></span>
       <div>
-        <h1>Autonomous Product &amp; Engineering Agent</h1>
-        <p class="subtitle">Stateful Investigation · PM &amp; PRD Ledger · Sandbox PRs · Audit &amp; Evals</p>
+        <div class="brand-title-row">
+          <h1>OpsFlow Agent</h1>
+          <span id="providerBadge" class="badge">Connecting...</span>
+        </div>
+        <p class="subtitle">Autonomous Triage · Root-Cause Debugging · PRD &amp; Conflict Governance</p>
       </div>
     </div>
+
     <div class="controls">
-      <label class="ctrl">
-        <span>Active Role</span>
+      <label class="ctrl" title="Switch active identity to test role-based permissions and multi-stakeholder flows">
+        <span>Acting As Role</span>
         <select id="actorRole">
-          <option value="requester">requester (Ops User)</option>
-          <option value="pm">pm (Product Lead)</option>
-          <option value="engineer">engineer (Reviewer)</option>
-          <option value="compliance_admin">compliance_admin</option>
+          <option value="requester">Ops Requester</option>
+          <option value="pm">Product Manager (PM)</option>
+          <option value="engineer">Engineer (Reviewer)</option>
+          <option value="compliance_admin">Compliance Admin</option>
         </select>
       </label>
       <label class="ctrl">
-        <span>Actor ID</span>
+        <span>User ID</span>
         <input id="actorId" value="ops_neha" />
       </label>
-      <label class="ctrl">
-        <span>Failure Injection</span>
+      <label class="ctrl" title="Simulate runtime tool, test, or LLM faults to test recovery">
+        <span>Fault Simulation</span>
         <select id="failureMode">
-          <option value="none">none (healthy)</option>
-          <option value="test_failure">test_failure (CI fail)</option>
-          <option value="tool_timeout">tool_timeout</option>
-          <option value="db_error">db_error</option>
-          <option value="invalid_llm_json">invalid_llm_json (retry)</option>
+          <option value="none">Healthy (none)</option>
+          <option value="test_failure">Test failure (CI fail)</option>
+          <option value="tool_timeout">Tool timeout</option>
+          <option value="db_error">DB connection error</option>
+          <option value="invalid_llm_json">Malformed LLM JSON</option>
         </select>
       </label>
-      <button id="followupBtn" class="btn secondary">Run Follow-up Sweep</button>
-      <button id="evalBtn" class="btn accent">Run AI Evals</button>
-      <span id="providerBadge" class="badge">provider: local</span>
+      <div class="top-actions">
+        <button id="followupBtn" class="btn secondary" title="Check pending approvals, blockers, and validations">Follow-up Sweep</button>
+        <button id="evalBtn" class="btn accent" title="Run the 12-case automated evaluation suite">Run Evals</button>
+        <button id="themeToggleBtn" class="btn icon-btn" title="Toggle Light / Dark theme" aria-label="Toggle theme">Theme</button>
+      </div>
     </div>
   </header>
+
+  <div class="role-banner" id="roleBanner"></div>
 
   <main class="layout">
     <aside class="sidebar">
       <section class="panel">
-        <h2>New Request</h2>
+        <h2>Submit a Request</h2>
         <input id="newTitle" placeholder="Short title (optional)" />
-        <textarea id="newDesc" rows="3" placeholder="Describe a bug, requirement, or operational issue in natural language..."></textarea>
+        <textarea id="newDesc" rows="3" placeholder="Describe an issue, question, or feature need in plain English..."></textarea>
         <button id="createCaseBtn" class="btn primary full">Submit Request</button>
       </section>
 
       <section class="panel">
-        <h2>Mandatory Scenarios</h2>
+        <h2>Sample Requests</h2>
         <div class="scenario-grid">
-          <button class="chip" data-scenario="1">1. Ambiguous Bug</button>
-          <button class="chip" data-scenario="2">2. Ambiguous Req</button>
-          <button class="chip" data-scenario="3">3. 7 PM Call Block</button>
-          <button class="chip" data-scenario="4">4. Conflict Demo</button>
-          <button class="chip" data-scenario="5">5. Failed Fix</button>
+          <button class="chip" data-scenario="1">Dashboard Mismatch</button>
+          <button class="chip" data-scenario="2">Agent Productivity</button>
+          <button class="chip" data-scenario="3">After-7 PM Call Block</button>
+          <button class="chip" data-scenario="4">Export CSV Reports</button>
+          <button class="chip chip-wide" data-scenario="5">Reconciliation Rounding Bug</button>
         </div>
       </section>
 
       <section class="panel cases-panel">
         <div class="panel-head">
-          <h2>Cases</h2>
+          <h2>Cases (<span id="caseCount">0</span>)</h2>
           <button id="refreshCasesBtn" class="link-btn">Refresh</button>
         </div>
+        <input id="caseSearchInput" class="search-input" placeholder="Filter by title, status, or class..." />
         <div id="caseList" class="case-list"></div>
       </section>
     </aside>
 
     <section class="workspace">
       <div id="emptyState" class="empty">
-        <h2>Select a case or launch a scenario</h2>
-        <p>Every request runs through persistent workflow state, deterministic RBAC, live sandbox tools, and full audit tracing.</p>
+        <div class="empty-hero">
+          <span class="hero-pill">AI Product &amp; Engineering Control Plane</span>
+          <h2>Turn vague ops requests into verified fixes &amp; specs</h2>
+          <p>Select an existing case on the left, try a sample request, or type your own problem statement to see live investigation, classification, PRD governance, and audit tracing.</p>
+          <div class="how-grid">
+            <div class="how-card">
+              <strong>1. Clarify &amp; Challenge</strong>
+              <span>Checks logs/rules first and asks only missing, non-redundant questions.</span>
+            </div>
+            <div class="how-card">
+              <strong>2. Classify &amp; Revisit</strong>
+              <span>Distinguishes bugs, features, enhancements, duplicates, and compliance rules.</span>
+            </div>
+            <div class="how-card">
+              <strong>3. Safe Sandbox Fixes</strong>
+              <span>Reproduces issues, patches isolated Git branches, runs pytest, and opens PRs.</span>
+            </div>
+            <div class="how-card">
+              <strong>4. Protect Decisions</strong>
+              <span>Locks agreed PRD requirements and flags conflicts without silent overwrites.</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="caseDetail" class="hidden">
         <div class="case-header">
           <div>
             <div class="meta-row">
-              <span id="detailId" class="mono"></span>
+              <button id="copyCaseIdBtn" class="mono copy-id" title="Copy Case ID"></button>
               <span id="detailStatus" class="status-pill"></span>
               <span id="detailClass" class="class-pill"></span>
               <span id="detailMetrics" class="metrics-pill"></span>
             </div>
             <h2 id="detailTitle"></h2>
           </div>
-          <div id="validationActions" class="hidden">
-            <button id="confirmFixBtn" class="btn primary">Confirm Resolved</button>
-            <button id="reopenFixBtn" class="btn danger">Reopen Issue</button>
+          <div id="validationActions" class="action-cluster hidden">
+            <button id="confirmFixBtn" class="btn ok">Confirm Fixed</button>
+            <button id="reopenFixBtn" class="btn danger">Still Broken (Reopen)</button>
           </div>
         </div>
 
+        <div id="nextActionBanner" class="next-banner hidden"></div>
+
         <nav class="tabs">
-          <button class="tab active" data-tab="chat">Conversation &amp; Context</button>
-          <button class="tab" data-tab="prd">PRD, Decisions &amp; Conflicts</button>
-          <button class="tab" data-tab="eng">PRs, Tickets &amp; Feedback</button>
-          <button class="tab" data-tab="trace">Classification &amp; Audit Trace</button>
+          <button class="tab active" data-tab="chat">Conversation <span class="tab-badge" id="badge-chat"></span></button>
+          <button class="tab" data-tab="prd">PRD &amp; Conflicts <span class="tab-badge" id="badge-prd"></span></button>
+          <button class="tab" data-tab="eng">PRs, Tickets &amp; Feedback <span class="tab-badge" id="badge-eng"></span></button>
+          <button class="tab" data-tab="trace">Classification &amp; Audit <span class="tab-badge" id="badge-trace"></span></button>
           <button class="tab" data-tab="kb">Knowledge &amp; Workflows</button>
         </nav>
 
         <div id="tab-chat" class="tab-body active">
           <div class="context-strip" id="contextStrip"></div>
           <div id="messagesBox" class="messages"></div>
+          <div id="quickSuggestions" class="quick-suggestions hidden"></div>
           <div class="composer">
-            <select id="threadType">
-              <option value="requester">Thread: requester</option>
-              <option value="stakeholder">Thread: stakeholder</option>
-              <option value="engineering">Thread: engineering</option>
+            <select id="threadType" title="Choose conversation thread">
+              <option value="requester">Thread: Requester</option>
+              <option value="stakeholder">Thread: Stakeholder</option>
+              <option value="engineering">Thread: Engineering</option>
             </select>
-            <input id="replyInput" placeholder="Reply as active role (or add conflicting stakeholder requirement)..." />
+            <input id="replyInput" placeholder="Write a reply or press Enter to send..." />
             <button id="sendReplyBtn" class="btn primary">Send</button>
           </div>
         </div>
@@ -135,6 +171,8 @@
       <div id="evalOutput" class="eval-drawer hidden"></div>
     </section>
   </main>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>
