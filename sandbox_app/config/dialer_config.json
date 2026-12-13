@@ -1,0 +1,10 @@
+{
+  "service": "dialer",
+  "enforce_calling_window": true,
+  "start_hour_local": 8,
+  "end_hour_local": 19,
+  "timezone_mode": "customer_local",
+  "compliance_rule_id": "RULE-COMP-001",
+  "max_dial_attempts_per_day": 5,
+  "notes": "Calling disabled between 19:00 and 08:00 customer local time per RBI/TRAI collection rules."
+}

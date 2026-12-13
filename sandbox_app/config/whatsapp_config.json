@@ -1,0 +1,16 @@
+{
+  "service": "whatsapp",
+  "gateway_provider": "meta_cloud_api",
+  "approved_templates": {
+    "payment_reminder_v2": {
+      "status": "APPROVED",
+      "language": "en"
+    },
+    "settlement_receipt_v1": {
+      "status": "APPROVED",
+      "language": "en"
+    }
+  },
+  "default_template": "payment_reminder_v2",
+  "retry_backoff_seconds": 30
+}
