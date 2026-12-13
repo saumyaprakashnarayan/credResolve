@@ -8,21 +8,26 @@
 </head>
 <body>
   <!--
-    web/templates/index.html — User-Friendly Operational Console
-    WHAT: Single-page interface for submitting natural-language issues/requests,
-          collaborating across requester/stakeholder/engineering threads,
-          reviewing PRDs, conflicts, syntax-highlighted PR diffs, audit traces,
-          and running system evaluations.
-    WHY:  Translates complex agent state (facts, locked decisions, RBAC gates,
-          reclassifications, and tool telemetry) into human-readable cards and
-          clear next-action guidance instead of raw JSON dumps.
+    web/templates/index.html — Colorful Premium Operational Control Plane
+    WHAT: Single-page workspace for natural-language issue intake, multi-thread
+          clarification, PRD & conflict governance, sandbox PR review, audit
+          traces, and live evaluations with rich visual hierarchy.
   -->
+  <div class="ambient-bg" aria-hidden="true"></div>
+
   <header class="topbar">
     <div class="brand">
-      <span class="dot" id="healthDot"></span>
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+          <path d="M2 17l10 5 10-5"></path>
+          <path d="M2 12l10 5 10-5"></path>
+        </svg>
+      </div>
       <div>
         <div class="brand-title-row">
-          <h1>OpsFlow Agent</h1>
+          <h1>OpsFlow <span class="grad-text">Agent</span></h1>
+          <span class="dot" id="healthDot" title="System status"></span>
           <span id="providerBadge" class="badge">Connecting...</span>
         </div>
         <p class="subtitle">Autonomous Triage · Root-Cause Debugging · PRD &amp; Conflict Governance</p>
@@ -65,7 +70,7 @@
 
   <main class="layout">
     <aside class="sidebar">
-      <section class="panel">
+      <section class="panel panel-glow">
         <h2>Submit a Request</h2>
         <input id="newTitle" placeholder="Short title (optional)" />
         <textarea id="newDesc" rows="3" placeholder="Describe an issue, question, or feature need in plain English..."></textarea>
@@ -75,11 +80,11 @@
       <section class="panel">
         <h2>Sample Requests</h2>
         <div class="scenario-grid">
-          <button class="chip" data-scenario="1">Dashboard Mismatch</button>
-          <button class="chip" data-scenario="2">Agent Productivity</button>
-          <button class="chip" data-scenario="3">After-7 PM Call Block</button>
-          <button class="chip" data-scenario="4">Export CSV Reports</button>
-          <button class="chip chip-wide" data-scenario="5">Reconciliation Rounding Bug</button>
+          <button class="chip chip-amber" data-scenario="1"><span class="chip-tag">BUG</span>Dashboard Mismatch</button>
+          <button class="chip chip-violet" data-scenario="2"><span class="chip-tag">PRD</span>Agent Productivity</button>
+          <button class="chip chip-cyan" data-scenario="3"><span class="chip-tag">RULE</span>After-7 PM Call Block</button>
+          <button class="chip chip-emerald" data-scenario="4"><span class="chip-tag">DIFF</span>Export CSV Reports</button>
+          <button class="chip chip-rose chip-wide" data-scenario="5"><span class="chip-tag">ESCALATE</span>Reconciliation Rounding Bug</button>
         </div>
       </section>
 
@@ -97,23 +102,27 @@
       <div id="emptyState" class="empty">
         <div class="empty-hero">
           <span class="hero-pill">AI Product &amp; Engineering Control Plane</span>
-          <h2>Turn vague ops requests into verified fixes &amp; specs</h2>
-          <p>Select an existing case on the left, try a sample request, or type your own problem statement to see live investigation, classification, PRD governance, and audit tracing.</p>
+          <h2>Turn vague ops requests into <span class="grad-text">verified fixes &amp; specs</span></h2>
+          <p>Select a case on the left, launch a sample request, or describe any problem to watch live evidence gathering, classification, sandbox patching, conflict protection, and audit tracing.</p>
           <div class="how-grid">
-            <div class="how-card">
-              <strong>1. Clarify &amp; Challenge</strong>
-              <span>Checks logs/rules first and asks only missing, non-redundant questions.</span>
+            <div class="how-card tone-cyan">
+              <div class="how-num">01</div>
+              <strong>Clarify &amp; Challenge</strong>
+              <span>Checks logs and rules first, then asks only missing, non-redundant questions.</span>
             </div>
-            <div class="how-card">
-              <strong>2. Classify &amp; Revisit</strong>
-              <span>Distinguishes bugs, features, enhancements, duplicates, and compliance rules.</span>
+            <div class="how-card tone-violet">
+              <div class="how-num">02</div>
+              <strong>Classify &amp; Revisit</strong>
+              <span>Separates bugs, features, enhancements, duplicates, and compliance rules.</span>
             </div>
-            <div class="how-card">
-              <strong>3. Safe Sandbox Fixes</strong>
-              <span>Reproduces issues, patches isolated Git branches, runs pytest, and opens PRs.</span>
+            <div class="how-card tone-emerald">
+              <div class="how-num">03</div>
+              <strong>Safe Sandbox Fixes</strong>
+              <span>Reproduces bugs, patches isolated Git branches, runs pytest, and opens PRs.</span>
             </div>
-            <div class="how-card">
-              <strong>4. Protect Decisions</strong>
+            <div class="how-card tone-rose">
+              <div class="how-num">04</div>
+              <strong>Protect Decisions</strong>
               <span>Locks agreed PRD requirements and flags conflicts without silent overwrites.</span>
             </div>
           </div>

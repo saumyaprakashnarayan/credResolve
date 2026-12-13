@@ -89,7 +89,7 @@ function updateRoleBanner() {
   const role = document.getElementById("actorRole").value;
   const info = ROLE_INFO[role] || ROLE_INFO.requester;
   document.getElementById("roleBanner").innerHTML = `
-    <span><strong>Active Permissions:</strong> ${escapeHtml(info.hint)}</span>
+    <span><span class="role-pill-tag role-${escapeHtml(role)}">${escapeHtml(role)}</span>${escapeHtml(info.hint)}</span>
     <span class="mono">Tip: Switch roles above to test RBAC approval or stakeholder conflict flows.</span>
   `;
 }
@@ -122,6 +122,12 @@ async function loadHealthAndCases() {
   }
 }
 
+function statusDotClass(status) {
+  if (["CLOSED", "IN_EXECUTION", "VERIFYING"].includes(status)) return "ok";
+  if (["BLOCKED_ON_CONFLICT", "ESCALATED", "REOPENED"].includes(status)) return "danger";
+  return "warn";
+}
+
 function renderCaseList() {
   const q = (document.getElementById("caseSearchInput").value || "").trim().toLowerCase();
   const filtered = allCases.filter(c =>
@@ -133,7 +139,7 @@ function renderCaseList() {
   const list = document.getElementById("caseList");
   list.innerHTML = filtered.map(c => `
     <div class="case-item ${c.id === currentCaseId ? "active" : ""}" onclick="selectCase('${c.id}')">
-      <div class="title">${escapeHtml(c.title)}</div>
+      <div class="title"><span class="case-dot ${statusDotClass(c.status)}"></span>${escapeHtml(c.title)}</div>
       <div class="sub">
         <span>${formatStatus(c.status)}</span>
         <span>${c.classification || "pending"} · $${Number(c.total_cost_usd || 0).toFixed(4)}</span>
@@ -302,7 +308,7 @@ function renderBundle(b) {
     ? factEntries.map(([k, v]) => `<span class="fact-chip"><strong>${escapeHtml(k)}:</strong> ${escapeHtml(typeof v === "string" ? v : JSON.stringify(v))}</span>`).join("")
     : `<span class="mono">No structured facts extracted yet.</span>`;
   const assumpHtml = (ctx.assumptions_challenged || []).length
-    ? `<div class="fact-row"><strong>Assumptions Challenged:</strong> ${ctx.assumptions_challenged.map(a => `<span class="fact-chip">${escapeHtml(a)}</span>`).join("")}</div>`
+    ? `<div class="fact-row"><strong>Assumptions Challenged:</strong> ${ctx.assumptions_challenged.map(a => `<span class="fact-chip warn">${escapeHtml(a)}</span>`).join("")}</div>`
     : "";
   const qsHtml = (ctx.open_questions || []).length
     ? `<div><strong>Open Questions:</strong><ul class="question-list">${ctx.open_questions.map(q => `<li>${escapeHtml(q)}</li>`).join("")}</ul></div>`
@@ -313,17 +319,30 @@ function renderBundle(b) {
     ${qsHtml}
   `;
 
-  // Messages
+  // Messages with colorful role avatars
+  const avatarFor = (role) => {
+    if (role === "agent_service") return ["ai", "AI"];
+    if (role === "pm") return ["pm", "PM"];
+    if (role === "engineer") return ["eng", "ENG"];
+    if (role === "compliance_admin") return ["comp", "CMP"];
+    return ["req", "OPS"];
+  };
   const msgBox = document.getElementById("messagesBox");
-  msgBox.innerHTML = b.messages.map(m => `
-    <div class="msg ${m.sender_role === "agent_service" ? "agent" : m.thread_type}">
-      <div class="msg-meta">
-        <span>[${escapeHtml(m.thread_type)}] ${escapeHtml(m.sender_id)} · ${escapeHtml(m.sender_role)}</span>
-        <span>${m.created_at.slice(11, 19)} UTC</span>
+  msgBox.innerHTML = b.messages.map(m => {
+    const [avCls, avLbl] = avatarFor(m.sender_role);
+    return `
+      <div class="msg ${m.sender_role === "agent_service" ? "agent" : m.thread_type}">
+        <div class="msg-meta">
+          <span class="sender-wrap">
+            <span class="avatar ${avCls}">${avLbl}</span>
+            <span>[${escapeHtml(m.thread_type)}] ${escapeHtml(m.sender_id)} · ${escapeHtml(m.sender_role)}</span>
+          </span>
+          <span>${m.created_at.slice(11, 19)} UTC</span>
+        </div>
+        <div class="msg-body">${renderMarkdownLite(m.content)}</div>
       </div>
-      <div class="msg-body">${renderMarkdownLite(m.content)}</div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
   msgBox.scrollTop = msgBox.scrollHeight;
   renderQuickSuggestions(b);
 
