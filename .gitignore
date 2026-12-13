@@ -34,6 +34,7 @@
 !requirements.txt
 !.env.example
 !.gitignore
+!README.md
 
 # Re-ignore generated, runtime, cache, and dependency artifacts even if they
 # contain matching extensions (e.g., .json logs or .py caches).
