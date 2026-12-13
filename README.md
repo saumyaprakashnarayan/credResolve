@@ -28,8 +28,11 @@ Users submit requests in natural language across multiple conversation threads (
 - **Target Operations Sandbox (`sandbox_app/`):** A seeded lending/collections application containing `collections_service.py`, `dialer_service.py`, `whatsapp_service.py`, `reports_service.py`, `reconciliation_service.py`, JSON configs, seeded SQLite data (`sample_data.py`), JSONL logs, and `pytest` suites demonstrating real SQL bugs, compliance window checks (`RULE-COMP-001`), PII masking (`RULE-COMP-002`), and multi-case reversal test failures.
 
 ### 4. Control Plane API & Operational Web Console (`app.py`, `web/`)
-- **Flask REST API (`app.py`):** Serves endpoints for case lifecycle, multi-thread messaging, conflict resolution, PRD approvals, PR reviews, ticket completion, delivery confirmation/reopening, human feedback submission, follow-up sweeps, knowledge search, live `workflows.yaml` viewing/updating, failure injection toggling, and evaluation execution.
-- **Single-Page Console (`web/`):** Zero-build HTML/CSS/ES6 UI featuring an interactive Role & Actor Switcher, case/thread view, classification & audit trace inspector, PRD/locked-decision/conflict viewer, PR diff & pytest output viewer, live `workflows.yaml` editor, and failure injection dropdown (`none`, `test_failure`, `tool_timeout`, `db_error`, `invalid_llm_json`).
+- **Flask REST API (`app.py`, `wsgi.py`):** Serves endpoints for case lifecycle, multi-thread messaging, conflict resolution, PRD approvals, PR reviews, ticket completion, delivery confirmation/reopening, human feedback submission, follow-up sweeps, knowledge search, live `workflows.yaml` viewing/updating, failure injection toggling, evaluation execution, and `/healthz` readiness checks. Wraps responses with `ProxyFix`, security headers, and configurable CORS (`CORS_ALLOW_ORIGIN`).
+- **Progressive-Disclosure Web Console (`web/`):** Zero-build HTML/CSS/ES6 UI designed for clarity:
+  - **Simple User View (default):** Focused *"What concern or request can we help you with?"* composer, starter tags, clickable sample cases, visual 5-step progress stepper (`Received` → `Clarify & Check` → `Fix or Plan` → `Review & Verify` → `Closed`), plain-English next-action banner, quick-reply suggestions, inline fixed/reopen confirmation, and Light/Dark theme toggle.
+  - **Admin & Demo Tools (`Admin & Demo Tools: On`):** Reveals role & user switching, fault simulation (`test_failure`, `tool_timeout`, `db_error`, `invalid_llm_json`), follow-up sweeps, live eval runner, Audit & Reclassification trace table, and live `workflows.yaml` editor.
+  - **Flexible Serving:** Uses relative static asset paths (`../static/`) and `detectApiBase()` auto-discovery so the page renders cleanly whether served by Flask (`http://127.0.0.1:5050`), VS Code Live Server, or `file://` (with an offline connection banner when the API server is stopped).
 
 ---
 
@@ -60,6 +63,7 @@ Users submit requests in natural language across multiple conversation threads (
 ```text
 .
 ├── app.py                     # Flask application factory and REST API
+├── wsgi.py                    # Production Gunicorn WSGI entrypoint
 ├── agent/
 │   ├── llm_client.py          # Multi-provider LLM router, cost calculator, LocalReasoningEngine
 │   └── orchestrator.py        # Bounded agent loop, state transitions, approvals, feedback
@@ -70,11 +74,13 @@ Users submit requests in natural language across multiple conversation threads (
 ├── core/
 │   ├── config_loader.py       # mtime-aware YAML reloader and transition validator
 │   ├── context_manager.py     # Fact extraction, open-question clearing, message compaction
+│   ├── env_loader.py          # Zero-dependency .env loader (setdefault semantics)
 │   ├── ownership.py           # Follow-up sweep, PR verification, confirm/reopen lifecycle
 │   └── rbac.py                # Deterministic permission and SQL/path enforcement
 ├── evals/
 │   ├── eval_cases.yaml        # 12 automated benchmark & adversarial test specifications
-│   └── run_evals.py           # Isolated eval runner with token/cost/latency metrics
+│   ├── results.json           # Saved benchmark run output (12/12 passing)
+│   └── run_evals.py           # Isolated eval runner (--save / --live) with cost/latency metrics
 ├── knowledge/
 │   └── seed_knowledge.py      # Initial tiered rules, docs, resolved bugs, stale PRD, feedback
 ├── sandbox_app/               # Seeded operations sandbox (collections, dialer, whatsapp, reports, reconciliation)
@@ -88,9 +94,12 @@ Users submit requests in natural language across multiple conversation threads (
 │   ├── git_sandbox.py         # Isolated workspace setup, git diff, pytest runner, rollback
 │   ├── platform_tools.py      # 18 registered investigation, engineering, and PM tools (plus decision locking in orchestrator.py)
 │   └── registry.py            # JSON-schema validation, RBAC gating, failure injection, audit logging
-├── web/                       # Operational UI (index.html, app.js, styles.css)
+├── web/                       # Progressive-disclosure UI (templates/index.html, static/app.js, static/styles.css)
+├── .dockerignore
 ├── Dockerfile
 ├── docker-compose.yml
+├── Procfile
+├── render.yaml
 ├── pyproject.toml
 └── requirements.txt
 ```
@@ -124,8 +133,9 @@ docker compose up --build
 
 ### Environment Variables (`.env.example`)
 - `LLM_PROVIDER`: `auto` | `local` | `openai` | `gemini` | `anthropic`
-- `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` (and optional `*_FAST_MODEL` / `*_REASONING_MODEL` overrides)
+- `OPENAI_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY` alias), `ANTHROPIC_API_KEY` (plus optional `*_FAST_MODEL` / `*_REASONING_MODEL` overrides)
 - `APP_DB_PATH` (default `data/platform.db`), `SANDBOX_DB_PATH` (default `data/sandbox.db`), `SANDBOX_RUNS_DIR` (default `.sandbox_runs`)
+- `CORS_ALLOW_ORIGIN` (default `*` for local static/Live-Server previews; set an explicit origin in production)
 - `PORT` (default `5050`), `DEBUG` (default `false`)
 
 ---
@@ -133,8 +143,11 @@ docker compose up --build
 ## Verification & Evaluation
 
 ```bash
-# Run the 12-case automated evaluation suite (prints table; add --save to write evals/results.json)
+# Run the 12-case automated evaluation suite (offline deterministic mode; --save writes evals/results.json)
 python3 -m evals.run_evals --save
+
+# Run the evaluation suite against the live LLM configured in .env
+python3 -m evals.run_evals --live
 
 # Run platform unit, RBAC/API integration, and full eval tests
 pytest -v
@@ -142,6 +155,8 @@ pytest -v
 # Run standalone sandbox service tests
 pytest sandbox_app/tests/test_dialer.py sandbox_app/tests/test_reports.py -v
 ```
+
+For full interactive verification, start `python3 app.py`, open `http://127.0.0.1:5050`, check the top-bar provider badge (`AI: gemini` or `Offline Engine`), test the sample concerns, and toggle **Admin & Demo Tools** to switch roles, simulate faults, inspect audit traces, and run evaluations directly in the browser.
 
 ### Key API Endpoints
 - `POST /api/cases` — Submit a new request and run initial triage/investigation
