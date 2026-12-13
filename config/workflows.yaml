@@ -1,0 +1,138 @@
+# ==============================================================================
+# config/workflows.yaml — Declarative Workflow State Machine & Agent Budgets
+# ==============================================================================
+# WHAT:  Defines valid case states, allowed transitions, confidence thresholds,
+#        retry budgets, and SLA follow-up intervals.
+# WHY:   1. Satisfies "Dynamic decision-making rather than hardcoded workflows":
+#           the agent picks tools and reasoning steps dynamically, while this
+#           state machine enforces structural invariants (e.g., cannot close
+#           without validation, cannot auto-merge to production).
+#        2. Enables live workflow edits during technical evaluation without
+#           rewriting core Python orchestration logic.
+# WHO:   Read at runtime by `agent/orchestrator.py` and `core/ownership.py`.
+# WHEN:  Loaded dynamically (with reload API) so policy changes apply immediately.
+# TRADEOFF:
+#   - Chosen: Declarative YAML state constraints + LLM dynamic tool planning.
+#     Pros: Auditable lifecycle + safe boundaries + flexible reasoning inside states.
+#     Cons: Slightly more state-transition boilerplate than unconstrained loops.
+# ==============================================================================
+
+version: "1.0"
+
+classifications:
+  - bug
+  - new_feature
+  - enhancement
+  - config_or_ops
+  - duplicate
+
+states:
+  INTAKE:
+    description: "Initial natural-language submission received; awaiting context check."
+    allowed_next:
+      - CLARIFYING
+      - INVESTIGATING
+      - SPECIFYING
+      - DUPLICATE_LINKED
+      - ESCALATED
+  CLARIFYING:
+    description: "Gathering missing context or challenging ambiguous statements."
+    allowed_next:
+      - CLARIFYING
+      - INVESTIGATING
+      - SPECIFYING
+      - DUPLICATE_LINKED
+      - BLOCKED_ON_CONFLICT
+      - CLOSED
+      - ESCALATED
+  INVESTIGATING:
+    description: "Inspecting logs, DB, configs, compliance rules, and source code."
+    allowed_next:
+      - CLARIFYING
+      - INVESTIGATING
+      - SPECIFYING
+      - AWAITING_REVIEW
+      - AWAITING_APPROVAL
+      - DUPLICATE_LINKED
+      - BLOCKED_ON_CONFLICT
+      - ESCALATED
+      - VERIFYING
+  SPECIFYING:
+    description: "Acting as AI PM: challenging solution, exploring alternatives, drafting/evolving PRD."
+    allowed_next:
+      - CLARIFYING
+      - SPECIFYING
+      - AWAITING_APPROVAL
+      - BLOCKED_ON_CONFLICT
+      - DUPLICATE_LINKED
+      - ESCALATED
+  BLOCKED_ON_CONFLICT:
+    description: "Contradictory stakeholder or compliance inputs detected; locked decisions preserved."
+    allowed_next:
+      - SPECIFYING
+      - INVESTIGATING
+      - AWAITING_APPROVAL
+      - ESCALATED
+  AWAITING_REVIEW:
+    description: "Sandbox bug fix verified by tests; Pull Request awaits human engineering review."
+    allowed_next:
+      - IN_EXECUTION
+      - VERIFYING
+      - ESCALATED
+      - REOPENED
+  AWAITING_APPROVAL:
+    description: "PRD or configuration change waiting for stakeholder/compliance approval."
+    allowed_next:
+      - IN_EXECUTION
+      - SPECIFYING
+      - BLOCKED_ON_CONFLICT
+      - ESCALATED
+  IN_EXECUTION:
+    description: "Approved engineering ticket or PR in progress toward delivery."
+    allowed_next:
+      - VERIFYING
+      - BLOCKED_ON_CONFLICT
+      - ESCALATED
+  VERIFYING:
+    description: "Solution delivered; running automated checks & requester confirmation."
+    allowed_next:
+      - CLOSED
+      - REOPENED
+      - ESCALATED
+  REOPENED:
+    description: "Post-delivery validation failed or requester reported issue persists."
+    allowed_next:
+      - INVESTIGATING
+      - CLARIFYING
+      - ESCALATED
+  DUPLICATE_LINKED:
+    description: "Confirmed duplicate of an existing open or resolved case."
+    allowed_next:
+      - CLOSED
+      - INVESTIGATING
+  ESCALATED:
+    description: "Autonomous resolution exhausted or low confidence; full dossier handed to human."
+    allowed_next:
+      - INVESTIGATING
+      - IN_EXECUTION
+      - VERIFYING
+      - CLOSED
+  CLOSED:
+    description: "Verified resolution or confirmed closure with full audit trail."
+    allowed_next:
+      - REOPENED
+
+budgets:
+  max_agent_steps_per_turn: 8
+  max_autonomous_fix_attempts: 2
+  max_clarifying_questions_per_turn: 3
+  min_classification_confidence: 0.70
+  max_context_messages_before_compaction: 12
+  case_token_budget: 60000
+
+sla_hours:
+  CLARIFYING: 24
+  AWAITING_APPROVAL: 48
+  AWAITING_REVIEW: 24
+  IN_EXECUTION: 72
+  VERIFYING: 24

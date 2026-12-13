@@ -1,0 +1,58 @@
+# ==============================================================================
+# .gitignore — Code-Only Allowlist Strategy
+# ==============================================================================
+# WHAT: Ignore everything in the repository by default, then explicitly allow
+#       only directories and source code / executable config / container files.
+# WHY:  Prevents accidentally committing assignment PDFs, scratch notes, runtime
+#       SQLite databases, virtualenvs, caches, logs, and secret .env files.
+# HOW:  Git evaluates patterns top-to-bottom. First ignore `*`, then un-ignore
+#       directory traversal (`!*/`), then allow code/config extensions, and
+#       finally re-ignore generated/runtime folders so caches are never tracked.
+# ==============================================================================
+
+*
+!*/
+
+# Source code & tests
+!*.py
+!*.js
+!*.ts
+!*.tsx
+!*.jsx
+!*.html
+!*.css
+!*.sql
+!*.sh
+
+# Executable configuration, schemas & container definitions
+!*.yaml
+!*.yml
+!*.json
+!*.toml
+!Dockerfile
+!docker-compose.yml
+!requirements.txt
+!.env.example
+!.gitignore
+
+# Re-ignore generated, runtime, cache, and dependency artifacts even if they
+# contain matching extensions (e.g., .json logs or .py caches).
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+**/.pytest_cache/
+.venv/
+venv/
+env/
+node_modules/
+data/
+logs/
+.sandbox_runs/
+eval_reports/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+.env

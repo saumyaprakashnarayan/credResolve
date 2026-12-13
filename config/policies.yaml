@@ -1,0 +1,107 @@
+# ==============================================================================
+# config/policies.yaml — Deterministic RBAC, Safety Guardrails & Model Routing
+# ==============================================================================
+# WHAT:  Defines role permissions, protected resources, sandbox write scope,
+#        and LLM cost/latency routing tiers.
+# WHY:   Prompt instructions alone are NEVER a security boundary (prompt
+#        injection or model hallucination can bypass prose rules). Enforcing RBAC
+#        and production-write bans deterministically in code guarantees safety.
+# WHO:   Checked by `core/rbac.py` before every API mutation and tool invocation.
+# TRADEOFF:
+#   - Chosen: Explicit static RBAC policy file checked in Python tool layer.
+#     Pros: Zero bypass risk, auditable matrix, instant live edit.
+#     Cons: Less granular than external ABAC/OPA engines (fine for single-org scale).
+# ==============================================================================
+
+roles:
+  requester:
+    description: "Business or Operations user reporting bugs/requests and confirming fixes."
+    permissions:
+      - create_case
+      - post_message
+      - confirm_resolution
+      - reopen_case
+      - submit_feedback
+  pm:
+    description: "Product Manager reviewing/locking PRD requirements, conflicts, and approvals."
+    permissions:
+      - create_case
+      - post_message
+      - approve_prd
+      - resolve_conflict
+      - lock_decision
+      - create_ticket
+      - submit_feedback
+  engineer:
+    description: "Software Engineer reviewing AI PRs, taking over escalations, updating tickets."
+    permissions:
+      - create_case
+      - post_message
+      - review_pr
+      - merge_sandbox_pr
+      - update_ticket
+      - submit_feedback
+  compliance_admin:
+    description: "Compliance & Admin authority owning business rules, workflows, and policy exceptions."
+    permissions:
+      - create_case
+      - post_message
+      - approve_prd
+      - resolve_conflict
+      - lock_decision
+      - modify_business_rule
+      - modify_workflow
+      - submit_feedback
+  agent_service:
+    description: "Autonomous AI agent identity — intentionally restricted from production changes or self-approval."
+    permissions:
+      - read_logs
+      - read_db_readonly
+      - read_code
+      - search_knowledge
+      - run_repro
+      - patch_sandbox_branch
+      - run_sandbox_tests
+      - open_pr_for_review
+      - draft_prd
+      - detect_conflict
+      - create_ticket
+      - escalate_case
+      - post_followup
+      # EXPLICITLY DENIED: merge_sandbox_pr, approve_prd, resolve_conflict, modify_business_rule, write_production
+
+sandbox_guardrails:
+  allowed_patch_prefixes:
+    - "collections_service.py"
+    - "whatsapp_service.py"
+    - "dialer_service.py"
+    - "reports_service.py"
+    - "reconciliation_service.py"
+    - "tests/"
+  forbidden_sql_keywords:
+    - INSERT
+    - UPDATE
+    - DELETE
+    - DROP
+    - ALTER
+    - CREATE
+    - REPLACE
+    - ATTACH
+    - PRAGMA
+  require_human_review_for_pr: true
+  forbid_direct_production_writes: true
+
+model_routing:
+  # Awareness of latency & cost: cheap/fast tier handles classification pre-screen,
+  # compaction, and follow-up phrasing; reasoning tier handles root-cause & PRDs.
+  tiers:
+    fast:
+      purpose: "Triage extraction, duplicate pre-filter, summarization, follow-up nudges"
+      cost_per_1k_input_usd: 0.00015
+      cost_per_1k_output_usd: 0.00060
+      estimated_latency_ms: 450
+    reasoning:
+      purpose: "Ambiguity challenging, root-cause diagnosis, code patching, PRD & conflict reasoning"
+      cost_per_1k_input_usd: 0.00250
+      cost_per_1k_output_usd: 0.01000
+      estimated_latency_ms: 1400

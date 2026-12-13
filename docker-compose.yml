@@ -1,0 +1,22 @@
+# ==============================================================================
+# docker-compose.yml — Local One-Command Deployment
+# ==============================================================================
+# WHAT:  Runs the platform with persistent volumes for SQLite state & sandbox runs.
+# HOW:   Execute `docker compose up --build` and open http://localhost:5050.
+# ==============================================================================
+
+services:
+  agent-platform:
+    build: .
+    ports:
+      - "5050:5050"
+    env_file:
+      - .env.example
+    volumes:
+      - platform_data:/app/data
+      - sandbox_runs:/app/.sandbox_runs
+    restart: unless-stopped
+
+volumes:
+  platform_data:
+  sandbox_runs:

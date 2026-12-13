@@ -1,0 +1,23 @@
+# ==============================================================================
+# requirements.txt — Minimal, High-Reliability Python Dependencies
+# ==============================================================================
+# WHAT:  Runtime and evaluation dependencies for the Autonomous Product & Eng Agent.
+# WHY:   Deliberately avoids heavy orchestration frameworks (LangChain/LangGraph/
+#        CrewAI) so every agent step, RBAC check, retry budget, and audit trace
+#        is transparent, debuggable, and easy to modify live.
+# TRADEOFF:
+#   - Chosen: Direct REST via httpx + jsonschema + PyYAML + Flask + SQLite FTS5.
+#     Pros: Zero vendor lock-in, sub-second startup, deterministic offline mode,
+#           full control over token budgets and tool schemas.
+#     Cons: We implement our own ReAct loop, schema checks, and model routing
+#           (~300 LOC) rather than inheriting pre-built graph visualizers.
+# ==============================================================================
+
+Flask==3.0.2
+httpx==0.28.1
+jsonschema==4.26.0
+PyYAML==6.0.1
+pytest==7.4.4
+rich==13.7.1
+scikit-learn==1.4.1.post1
+numpy==1.26.4

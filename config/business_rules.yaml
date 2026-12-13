@@ -1,0 +1,47 @@
+# ==============================================================================
+# config/business_rules.yaml — Authoritative Organisation & Compliance Rules
+# ==============================================================================
+# WHAT:  Structured source-of-truth rules for lending/collections operations.
+# WHY:   Demonstrates Section 2F ("Organisation-specific business rules") and
+#        Scenario 3 (7 PM calling cutoff) + Scenario 4 (PII masking conflict).
+#        Keeping structured rules separate from chat history stops the AI from
+#        mistaking an intentional compliance rule for a "bug".
+# WHO:   Owned by `compliance_admin`; read by the agent before acting on requests.
+# ==============================================================================
+
+rules:
+  - id: "RULE-COMP-001"
+    title: "Customer Calling Hours Compliance Window"
+    domain: "dialer"
+    authority_tier: 1
+    status: "active"
+    effective_date: "2026-01-01"
+    summary: "Outbound collection calls to customers are strictly permitted only between 08:00 and 19:00 (7:00 PM) in the customer's local timezone per RBI/TRAI fair collection guidelines."
+    enforcement: "Hard block in dialer_service.py. Cannot be disabled as a bug fix; requires Compliance Admin policy exception."
+
+  - id: "RULE-COMP-002"
+    title: "PII Masking on Bulk Report Exports"
+    domain: "reports"
+    authority_tier: 1
+    status: "active"
+    effective_date: "2026-02-15"
+    summary: "Downloadable CSV/Excel reports must mask customer phone numbers (last 4 digits only) and PAN/bank identifiers unless exported by a compliance-approved Manager role with audit logging."
+    enforcement: "Enforced in reports_service.py and checked during PRD conflict analysis."
+
+  - id: "RULE-FIN-003"
+    title: "Collection Dashboard Accounting Basis"
+    domain: "collections"
+    authority_tier: 1
+    status: "active"
+    effective_date: "2026-01-10"
+    summary: "Daily collection totals must include ONLY payments with status = 'SETTLED', deduplicated by payment_id, and net of reversed/refunded amounts."
+    enforcement: "Authoritative definition for collection metrics across dashboard and finance reconciliation."
+
+  - id: "RULE-OPS-004"
+    title: "WhatsApp Template Pre-Approval Requirement"
+    domain: "whatsapp"
+    authority_tier: 1
+    status: "active"
+    effective_date: "2026-01-20"
+    summary: "Outbound customer WhatsApp notifications must use an active, Meta-approved template version registered in notification config."
+    enforcement: "Unapproved or mismatched template IDs fail gateway validation."

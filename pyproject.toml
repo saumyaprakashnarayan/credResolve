@@ -1,0 +1,18 @@
+# ==============================================================================
+# pyproject.toml — Package Metadata & Test Configuration
+# ==============================================================================
+# WHAT:  Project configuration and pytest discovery settings.
+# WHY:   Ensures pytest separates platform tests, eval tests, and sandbox tests
+#        cleanly without colliding import paths.
+# ==============================================================================
+
+[project]
+name = "autonomous-product-eng-agent"
+version = "0.1.0"
+description = "Stateful AI Product & Engineering Agent Platform with sandboxed bug fixing, PRD conflict tracking, RBAC, and evals"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
