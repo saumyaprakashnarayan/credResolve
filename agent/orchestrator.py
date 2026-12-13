@@ -201,6 +201,15 @@ class AgentOrchestrator:
             )
 
             if decision.action == "call_tool" and decision.tool_name:
+                if decision.tool_name in {"read_code", "run_repro", "propose_and_test_patch"}:
+                    curr = self.repo.get_case(case_id)
+                    if curr and curr["status"] in {"INTAKE", "CLARIFYING"}:
+                        self._transition_state(case_id, "INVESTIGATING", "agent_service", trace_id)
+                elif decision.tool_name == "draft_or_update_prd":
+                    curr = self.repo.get_case(case_id)
+                    if curr and curr["status"] in {"INTAKE", "CLARIFYING"}:
+                        self._transition_state(case_id, "SPECIFYING", "agent_service", trace_id)
+
                 tool_res = self.registry.execute(
                     tool_name=decision.tool_name,
                     args=decision.arguments or {},

@@ -60,6 +60,7 @@ states:
       - BLOCKED_ON_CONFLICT
       - ESCALATED
       - VERIFYING
+      - CLOSED
   SPECIFYING:
     description: "Acting as AI PM: challenging solution, exploring alternatives, drafting/evolving PRD."
     allowed_next:

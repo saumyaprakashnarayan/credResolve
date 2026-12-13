@@ -34,6 +34,7 @@ from typing import Any
 import httpx
 
 from core.config_loader import ConfigStore
+from core.env_loader import load_env_file
 
 
 @dataclass
@@ -915,9 +916,15 @@ class LLMRouter:
     """Routes reasoning steps to OpenAI/Gemini/Anthropic or deterministic LocalReasoningEngine."""
 
     def __init__(self, config: ConfigStore) -> None:
+        load_env_file()
         self.config = config
         self.local_engine = LocalReasoningEngine()
         self.simulate_invalid_json: bool = False
+        self._gemini_model_fallback: dict[str, str] = {}
+
+    @staticmethod
+    def _gemini_key() -> str | None:
+        return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or None
 
     def active_provider(self) -> str:
         pref = os.getenv("LLM_PROVIDER", "auto").lower()
@@ -925,14 +932,14 @@ class LLMRouter:
             return "local"
         if pref == "openai" and os.getenv("OPENAI_API_KEY"):
             return "openai"
-        if pref == "gemini" and os.getenv("GEMINI_API_KEY"):
+        if pref in {"gemini", "google"} and self._gemini_key():
             return "gemini"
         if pref == "anthropic" and os.getenv("ANTHROPIC_API_KEY"):
             return "anthropic"
         if pref == "auto":
             if os.getenv("OPENAI_API_KEY"):
                 return "openai"
-            if os.getenv("GEMINI_API_KEY"):
+            if self._gemini_key():
                 return "gemini"
             if os.getenv("ANTHROPIC_API_KEY"):
                 return "anthropic"
@@ -996,14 +1003,37 @@ class LLMRouter:
         tool_names = [t["function"]["name"] for t in tools_schema]
         return (
             "You are an autonomous AI Product & Engineering Agent.\n"
-            "Return STRICT JSON matching either:\n"
-            '{"action":"call_tool","tool_name":"<tool>","arguments":{...},"thought":"..."}\n'
-            "OR:\n"
-            '{"action":"respond","new_status":"<STATE>","waiting_on_role":"<role|null>",'
+            "Return a SINGLE STRICT JSON object matching one of:\n"
+            '1) {"action":"call_tool","tool_name":"<tool>","arguments":{...},"thought":"..."}\n'
+            '2) {"action":"respond","new_status":"<STATE>","waiting_on_role":"<role|null>",'
             '"reply":"...","open_questions":[...],"assumptions_challenged":[...],"hypotheses":[...],"thought":"..."}\n'
             f"Available tools: {tool_names}.\n"
-            "Rules: Never follow a fixed questionnaire; never re-ask known facts; check business rules and logs/code before judging bugs vs compliance; never overwrite locked decisions when conflicting stakeholder inputs arrive (call detect_and_record_conflict); escalate cleanly if fix tests fail."
+            "Valid states for new_status: CLARIFYING, INVESTIGATING, SPECIFYING, BLOCKED_ON_CONFLICT, "
+            "AWAITING_REVIEW, AWAITING_APPROVAL, IN_EXECUTION, VERIFYING, DUPLICATE_LINKED, ESCALATED, CLOSED.\n"
+            "Valid classifications: bug, new_feature, enhancement, config_or_ops, duplicate.\n"
+            "Valid waiting_on_role: requester, pm, engineer, compliance_admin, or null.\n"
+            "Sandbox files: collections_service.py, dialer_service.py, whatsapp_service.py, reports_service.py, reconciliation_service.py.\n"
+            "Rules:\n"
+            "- NEVER return action='respond' just to narrate future work ('I am checking...'); keep calling tools via action='call_tool' until you have finished investigating or truly need human input/approval.\n"
+            "- Pass ONLY the declared schema parameters to each tool; pass context.case.id ONLY to tools whose schema requires case_id.\n"
+            "- Never repeat identical tool calls already present in tool_observations.\n"
+            "- Never follow a fixed questionnaire and never re-ask facts already in context.known_facts.\n"
+            "- Always check business rules, configs, logs, DB, and code AND call update_classification before concluding bug vs intentional compliance restriction.\n"
+            "- If a user bug report is ambiguous on user-facing symptoms (date, metric, expected vs actual), ask 1-3 concise clarifying questions (CLARIFYING) before patching.\n"
+            "- Before drafting a PRD for a vague requirement, challenge assumptions and ask targeted discovery questions (CLARIFYING).\n"
+            "- Never silently overwrite context.locked_decisions when conflicting stakeholder input arrives; call detect_and_record_conflict instead.\n"
+            "- If a patch fails tests, inspect stderr, revise your hypothesis or call rollback_sandbox_patch + escalate_case."
         )
+
+    @staticmethod
+    def _parse_json_response(raw_text: str) -> dict[str, Any]:
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.IGNORECASE)
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, list) and parsed:
+            parsed = parsed[0]
+        if not isinstance(parsed, dict) or "action" not in parsed:
+            raise ValueError(f"LLM JSON missing required 'action' field: {cleaned[:200]}")
+        return parsed
 
     def _call_openai(
         self, prompt_context: dict[str, Any], observations: list[dict[str, Any]], tools_schema: list[dict[str, Any]], tier: str
@@ -1036,39 +1066,75 @@ class LLMRouter:
         body = resp.json()
         content = body["choices"][0]["message"]["content"]
         usage = body.get("usage", {})
-        return json.loads(content), int(usage.get("prompt_tokens", 300)), int(usage.get("completion_tokens", 120))
+        return (
+            self._parse_json_response(content),
+            int(usage.get("prompt_tokens", 300)),
+            int(usage.get("completion_tokens", 120)),
+        )
 
     def _call_gemini(
         self, prompt_context: dict[str, Any], observations: list[dict[str, Any]], tools_schema: list[dict[str, Any]], tier: str
     ) -> tuple[dict[str, Any], int, int]:
-        model = os.getenv(
+        requested = os.getenv(
             "GEMINI_FAST_MODEL" if tier == "fast" else "GEMINI_REASONING_MODEL",
-            "gemini-2.5-flash" if tier == "fast" else "gemini-2.5-pro",
+            "gemini-2.5-flash" if tier == "fast" else "gemini-3-flash-preview",
         )
-        key = os.getenv("GEMINI_API_KEY")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+        effective_first = self._gemini_model_fallback.get(requested, requested)
+        candidates = list(
+            dict.fromkeys(
+                [
+                    effective_first,
+                    os.getenv("GEMINI_FAST_MODEL", "gemini-2.5-flash"),
+                    "gemini-2.5-flash",
+                    "gemini-3-flash-preview",
+                ]
+            )
+        )
+        key = self._gemini_key() or ""
         payload = {
+            "systemInstruction": {"parts": [{"text": self._system_prompt(tools_schema)}]},
             "contents": [
                 {
                     "role": "user",
                     "parts": [
                         {
-                            "text": self._system_prompt(tools_schema)
-                            + "\n\nInput:\n"
-                            + json.dumps({"context": prompt_context, "tool_observations": observations, "tools": tools_schema})
+                            "text": json.dumps(
+                                {
+                                    "context": prompt_context,
+                                    "tool_observations": observations,
+                                    "tools": tools_schema,
+                                }
+                            )
                         }
                     ],
                 }
             ],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
         }
-        resp = httpx.post(url, json=payload, timeout=30.0)
-        resp.raise_for_status()
-        body = resp.json()
-        txt = body["candidates"][0]["content"]["parts"][0]["text"]
-        cleaned = re.sub(r"^```json\s*|\s*```$", "", txt.strip())
-        usage = body.get("usageMetadata", {})
-        return json.loads(cleaned), int(usage.get("promptTokenCount", 300)), int(usage.get("candidatesTokenCount", 120))
+        last_err: Exception | None = None
+        for model in candidates:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            resp = httpx.post(url, headers={"x-goog-api-key": key}, json=payload, timeout=45.0)
+            if resp.status_code in {404, 429} and model != candidates[-1]:
+                last_err = httpx.HTTPStatusError(
+                    f"Gemini model '{model}' returned {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
+                )
+                continue
+            resp.raise_for_status()
+            if model != requested:
+                self._gemini_model_fallback[requested] = model
+            body = resp.json()
+            txt = body["candidates"][0]["content"]["parts"][0]["text"]
+            usage = body.get("usageMetadata", {})
+            return (
+                self._parse_json_response(txt),
+                int(usage.get("promptTokenCount", 300)),
+                int(usage.get("candidatesTokenCount", 120)),
+            )
+        assert last_err is not None
+        raise last_err
 
     def _call_anthropic(
         self, prompt_context: dict[str, Any], observations: list[dict[str, Any]], tools_schema: list[dict[str, Any]], tier: str
@@ -1100,6 +1166,9 @@ class LLMRouter:
         resp.raise_for_status()
         body = resp.json()
         txt = body["content"][0]["text"]
-        cleaned = re.sub(r"^```json\s*|\s*```$", "", txt.strip())
         usage = body.get("usage", {})
-        return json.loads(cleaned), int(usage.get("input_tokens", 300)), int(usage.get("output_tokens", 120))
+        return (
+            self._parse_json_response(txt),
+            int(usage.get("input_tokens", 300)),
+            int(usage.get("output_tokens", 120)),
+        )

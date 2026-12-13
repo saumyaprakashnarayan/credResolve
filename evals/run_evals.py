@@ -238,14 +238,21 @@ def _evaluate_case(spec: dict[str, Any], tmpdir: Path) -> dict[str, Any]:
     }
 
 
-def run_all_evals() -> dict[str, Any]:
+def run_all_evals(use_live_llm: bool = False) -> dict[str, Any]:
     """Run the full YAML evaluation suite inside a temporary directory and summarize metrics."""
+    prev_provider = os.environ.get("LLM_PROVIDER")
+    if not use_live_llm and os.getenv("EVAL_USE_LIVE_LLM", "0") != "1":
+        os.environ["LLM_PROVIDER"] = "local"
     suite = yaml.safe_load(EVAL_YAML.read_text(encoding="utf-8")).get("cases", [])
     tmpdir = Path(tempfile.mkdtemp(prefix="agent_evals_"))
     try:
         results = [_evaluate_case(spec, tmpdir) for spec in suite]
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+        if prev_provider is None:
+            os.environ.pop("LLM_PROVIDER", None)
+        else:
+            os.environ["LLM_PROVIDER"] = prev_provider
 
     passed_count = sum(1 for r in results if r["passed"])
     total_tokens = sum(r["tokens"] for r in results)

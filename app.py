@@ -32,6 +32,7 @@ from flask import Flask, jsonify, render_template, request
 from agent.llm_client import LLMRouter
 from agent.orchestrator import AgentOrchestrator
 from core.config_loader import ConfigStore
+from core.env_loader import load_env_file
 from core.ownership import OwnershipEngine
 from core.rbac import PermissionDeniedError, PolicyGuard
 from knowledge.seed_knowledge import seed_knowledge_base
@@ -50,6 +51,7 @@ def create_app(
     sandbox_runs_dir: str | Path | None = None,
 ) -> Flask:
     """Create and wire the Flask application and all domain services."""
+    load_env_file()
     if sandbox_db_path:
         os.environ["SANDBOX_DB_PATH"] = str(sandbox_db_path)
     seed_sandbox(db_path=sandbox_db_path)

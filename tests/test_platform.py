@@ -15,8 +15,10 @@ from pathlib import Path
 import pytest
 
 from app import create_app
+from agent.llm_client import LLMRouter
 from core.config_loader import ConfigStore
 from core.context_manager import ContextManager
+from core.env_loader import load_env_file
 from evals.run_evals import run_all_evals
 from storage.database import DatabaseRepository
 
@@ -95,3 +97,13 @@ def test_full_ai_eval_suite_passes():
     report = run_all_evals()
     assert report["failed"] == 0, f"Eval failures: {report}"
     assert report["passed"] == report["total"] == 12
+
+
+def test_env_loader_and_google_api_key_alias(tmp_path: Path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text('LLM_PROVIDER="auto"\nGOOGLE_API_KEY="test-key-123"\n', encoding="utf-8")
+    for k in ["LLM_PROVIDER", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY"]:
+        monkeypatch.delenv(k, raising=False)
+    assert load_env_file(env_file) is True
+    router = LLMRouter(ConfigStore())
+    assert router.active_provider() == "gemini"

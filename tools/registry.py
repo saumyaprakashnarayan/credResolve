@@ -83,6 +83,8 @@ class ToolRegistry:
                 case_id=case_id,
             )
             jsonschema.validate(instance=args, schema=spec.parameters_schema)
+            allowed_props = spec.parameters_schema.get("properties", {})
+            call_args = {k: v for k, v in args.items() if k in allowed_props}
 
             # Live failure injection hooks for evaluation testing (Section 6)
             if self.failure_mode == "tool_timeout" and tool_name in {"query_logs", "query_sandbox_db"}:
@@ -90,7 +92,7 @@ class ToolRegistry:
             if self.failure_mode == "db_error" and tool_name == "query_sandbox_db":
                 raise RuntimeError("Simulated database connection reset during query.")
 
-            result = spec.handler(**args)
+            result = spec.handler(**call_args)
             latency_ms = int((time.perf_counter() - t0) * 1000)
             self.repo.log_audit(
                 trace_id=trace_id,
