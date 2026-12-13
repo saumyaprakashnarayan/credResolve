@@ -28,6 +28,7 @@ from typing import Any
 
 import yaml
 from flask import Flask, jsonify, render_template, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from agent.llm_client import LLMRouter
 from agent.orchestrator import AgentOrchestrator
@@ -72,6 +73,7 @@ def create_app(
         template_folder=str(BASE_DIR / "web" / "templates"),
         static_folder=str(BASE_DIR / "web" / "static"),
     )
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[method-assign]
     app.config["SERVICES"] = {
         "repo": repo,
         "config": config,
@@ -92,9 +94,26 @@ def create_app(
     def _handle_value_error(err: ValueError):
         return jsonify({"error": "bad_request", "message": str(err)}), 400
 
+    @app.errorhandler(500)
+    def _handle_server_error(_err: Any):
+        return jsonify({"error": "internal_error", "message": "Internal server error"}), 500
+
+    @app.after_request
+    def _security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
     @app.get("/")
     def index():
         return render_template("index.html")
+
+    @app.get("/healthz")
+    def healthz():
+        # Verify SQLite persistence is reachable for container/load-balancer readiness probes
+        repo.list_cases()
+        return jsonify({"status": "ok", "ready": True})
 
     @app.get("/api/health")
     def health():
@@ -282,4 +301,4 @@ if __name__ == "__main__":
     application = create_app()
     port = int(os.getenv("PORT", "5050"))
     debug = os.getenv("DEBUG", "false").lower() == "true"
-    application.run(host="0.0.0.0", port=port, debug=debug)
+    application.run(host="0.0.0.0", port=port, debug=debug, threaded=True)

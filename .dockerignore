@@ -1,0 +1,20 @@
+# Exclude secrets, git metadata, runtime databases, caches, and non-app docs from Docker build context
+.git/
+.gitignore
+.env
+*.pdf
+*.md
+!README.md
+data/
+logs/
+.sandbox_runs/
+sandbox_app/logs/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.db
+*.sqlite*
+*.log

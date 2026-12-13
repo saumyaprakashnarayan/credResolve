@@ -48,6 +48,10 @@ def test_context_compaction_triggers_above_threshold(tmp_path: Path):
 def test_api_end_to_end_and_rbac(isolated_app):
     client = isolated_app.test_client()
     assert client.get("/api/health").status_code == 200
+    hz = client.get("/healthz")
+    assert hz.status_code == 200 and hz.get_json()["ready"] is True
+    assert hz.headers.get("X-Content-Type-Options") == "nosniff"
+    assert hz.headers.get("X-Frame-Options") == "SAMEORIGIN"
 
     # Create Scenario 2 & test RBAC approval block for requester
     res = client.post(

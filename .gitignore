@@ -31,6 +31,10 @@
 !*.toml
 !Dockerfile
 !docker-compose.yml
+!.dockerignore
+!Procfile
+!render.yaml
+!wsgi.py
 !requirements.txt
 !.env.example
 !.gitignore

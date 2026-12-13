@@ -102,10 +102,16 @@ cp .env.example .env
 python3 app.py
 ```
 
-### Docker
+### Docker (Production Container with Gunicorn)
 ```bash
 docker compose up --build
 ```
+
+### Cloud / PaaS Deployment (Render, Railway, Cloud Run, VPS)
+- **WSGI Entrypoint:** `wsgi.py` (`gunicorn -w 1 --threads 4 -b 0.0.0.0:${PORT:-5050} --timeout 120 wsgi:app`)
+- **Blueprints Included:** `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `Procfile`, and `render.yaml`
+- **Health / Readiness Check:** `GET /healthz` (verifies SQLite connectivity) and `GET /api/health`
+- **Note on Workers:** Uses 1 Gunicorn worker with 4 threads (`-w 1 --threads 4`) so SQLite WAL writes and in-memory fault simulation / fallback caches stay consistent across requests.
 
 ### Environment Variables (`.env.example`)
 - `LLM_PROVIDER`: `auto` | `local` | `openai` | `gemini` | `anthropic`
