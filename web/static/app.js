@@ -14,6 +14,32 @@ let currentBundle = null;
 let allCases = [];
 let selectedPrdVersion = null;
 let adminMode = false;
+let API_BASE = "";
+
+async function detectApiBase() {
+  const candidates = [];
+  if (window.location.protocol !== "file:") {
+    candidates.push("");
+  }
+  if (!candidates.includes("http://127.0.0.1:5050")) candidates.push("http://127.0.0.1:5050");
+  if (!candidates.includes("http://localhost:5050")) candidates.push("http://localhost:5050");
+
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/api/health`, { headers: { "Content-Type": "application/json" } });
+      if (res.ok) {
+        const health = await res.json();
+        if (health && health.status === "ok") {
+          API_BASE = base;
+          return health;
+        }
+      }
+    } catch {
+      // Try next candidate origin
+    }
+  }
+  throw new Error("Backend API is unreachable");
+}
 
 const ROLE_INFO = {
   requester: { defaultId: "ops_neha", hint: "Can submit concerns, reply to questions, and confirm/reopen fixes." },
@@ -40,10 +66,17 @@ function showToast(message, type = "info") {
 }
 
 async function api(url, opts = {}) {
-  const res = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
-    ...opts
-  });
+  const fullUrl = url.startsWith("http") ? url : `${API_BASE}${url}`;
+  let res;
+  try {
+    res = await fetch(fullUrl, {
+      headers: { "Content-Type": "application/json" },
+      ...opts
+    });
+  } catch (err) {
+    showToast("Cannot reach backend API — start server with python3 app.py", "error");
+    throw err;
+  }
   let data = {};
   try {
     data = await res.json();
@@ -90,6 +123,7 @@ function setAdminMode(enabled) {
     if (activeTab === "trace" || activeTab === "kb") switchTab("chat");
   }
   updateRoleHint();
+  if (currentBundle) renderBundle(currentBundle);
 }
 
 function updateRoleHint() {
@@ -119,18 +153,25 @@ function switchTab(tabName) {
 }
 
 async function loadHealthAndCases() {
+  const badge = document.getElementById("providerBadge");
+  const offlineBanner = document.getElementById("offlineBanner");
   try {
-    const [health, caseRes] = await Promise.all([api("/api/health"), api("/api/cases")]);
-    const badge = document.getElementById("providerBadge");
+    const health = await detectApiBase();
+    const caseRes = await api("/api/cases");
     badge.textContent = health.llm_provider === "local" ? "Offline Engine" : `AI: ${health.llm_provider}`;
     badge.className = `badge ${health.llm_provider === "local" ? "" : "live"}`;
     document.getElementById("healthDot").classList.remove("offline");
+    offlineBanner.classList.add("hidden");
     document.getElementById("failureMode").value = health.failure_mode;
     allCases = caseRes.cases || [];
     document.getElementById("caseCount").textContent = allCases.length;
     renderCaseList();
   } catch {
+    badge.textContent = "Backend Offline";
+    badge.className = "badge";
     document.getElementById("healthDot").classList.add("offline");
+    offlineBanner.classList.remove("hidden");
+    renderCaseList();
   }
 }
 
@@ -685,6 +726,25 @@ document.getElementById("goHomeBtn").onclick = showHome;
 document.getElementById("newConcernNavBtn").onclick = showHome;
 document.getElementById("backHomeBtn").onclick = showHome;
 document.getElementById("modeToggleBtn").onclick = () => setAdminMode(!adminMode);
+document.getElementById("retryConnBtn").onclick = loadHealthAndCases;
+
+document.querySelectorAll(".type-btn[data-prefix]").forEach(btn => {
+  btn.onclick = () => {
+    const desc = document.getElementById("newDesc");
+    const prefix = btn.dataset.prefix || "";
+    if (!desc.value.startsWith(prefix)) {
+      desc.value = prefix + desc.value;
+    }
+    desc.focus();
+  };
+});
+
+document.getElementById("newDesc").onkeydown = (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    document.getElementById("createCaseBtn").click();
+  }
+};
 
 document.getElementById("actorRole").onchange = (e) => {
   const info = ROLE_INFO[e.target.value];
@@ -857,4 +917,3 @@ document.querySelectorAll(".tab").forEach(tab => {
 
 setAdminMode(localStorage.getItem("opsflow_admin_mode") === "1");
 loadHealthAndCases();
-loadKbAndWorkflow();

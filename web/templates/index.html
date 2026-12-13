@@ -4,14 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpsFlow — Raise &amp; Track Concerns</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <!-- Critical visibility guard before external stylesheet loads -->
+  <style>.hidden { display: none !important; }</style>
+  <!-- Relative path works across Flask (/), VS Code Live Server (/web/templates/), and file:// -->
+  <link rel="stylesheet" href="../static/styles.css" />
 </head>
 <body>
   <!--
     web/templates/index.html — Simple, Interactive & Clear Support Console
     WHAT: User-first interface with a focused "Raise a Concern" home screen,
           visual 5-step progress tracker, plain-English status guidance,
-          guided quick replies, and an optional "Admin / Demo Mode" toggle
+          guided quick replies, and an optional "Admin & Demo Mode" toggle
           that reveals role switching, fault simulation, audit traces, and evals.
     WHY:  People raising concerns need an uncluttered, crystal-clear view of
           what happened and what comes next, without engineering noise upfront.
@@ -43,6 +46,12 @@
       <button id="themeToggleBtn" class="btn icon-btn" title="Switch Light / Dark theme" aria-label="Toggle theme">Theme</button>
     </div>
   </header>
+
+  <!-- Clear offline recovery banner shown only if API backend is not reachable -->
+  <div id="offlineBanner" class="offline-banner hidden">
+    <span><strong>Backend API is not running or unreachable.</strong> Start the server with <code>python3 app.py</code> and open <code>http://127.0.0.1:5050</code>.</span>
+    <button id="retryConnBtn" class="btn secondary sm">Retry Connection</button>
+  </div>
 
   <!-- Progressive Disclosure Bar: hidden in Simple View, revealed in Admin / Demo Mode -->
   <div id="adminToolbar" class="admin-toolbar hidden">
@@ -95,20 +104,27 @@
       <div id="homeView" class="home-view">
         <div class="home-card">
           <span class="hero-pill">Instant Triage &amp; Resolution</span>
-          <h2>What concern or request can we help you with?</h2>
-          <p class="home-sub">Tell us what looks wrong or what you need in plain English. You don't need technical logs or ticket templates — we check system data automatically and keep you updated.</p>
+          <h2>What concern or request can we <span class="grad-text">help you with?</span></h2>
+          <p class="home-sub">Explain what looks wrong or what you need in plain English. We automatically check logs, databases, and policies, ask only missing questions, and track everything through closure.</p>
+
+          <div class="concern-types" aria-label="Optional quick templates">
+            <button type="button" class="type-btn" data-prefix="Bug: ">Something looks broken</button>
+            <button type="button" class="type-btn" data-prefix="Feature Idea: ">Request a new feature</button>
+            <button type="button" class="type-btn" data-prefix="Access / Policy: ">Check rule or setting</button>
+            <button type="button" class="type-btn" data-prefix="Data Mismatch: ">Numbers don't match</button>
+          </div>
 
           <div class="concern-form">
-            <input id="newTitle" class="title-input" placeholder="Short summary (optional — e.g., Dashboard numbers off)" />
+            <input id="newTitle" class="title-input" placeholder="Short summary (optional — e.g., Collection dashboard numbers off)" />
             <textarea id="newDesc" rows="4" placeholder="Describe what you're seeing or what you need... (e.g., 'The collection dashboard is showing incorrect numbers.')"></textarea>
             <div class="form-footer">
-              <span class="mono">Press Submit to start automatic investigation</span>
+              <span class="mono">Tip: Press Ctrl+Enter or click Submit to start live investigation</span>
               <button id="createCaseBtn" class="btn primary">Submit Concern</button>
             </div>
           </div>
 
           <div class="examples-wrap">
-            <span class="examples-label">Or click an example to try:</span>
+            <span class="examples-label">Or click a sample scenario to pre-fill:</span>
             <div class="example-pills">
               <button class="example-pill tone-amber" data-scenario="1">Dashboard numbers look wrong</button>
               <button class="example-pill tone-violet" data-scenario="2">We need AI to boost agent productivity</button>
@@ -190,6 +206,6 @@
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="../static/app.js"></script>
 </body>
 </html>

@@ -103,7 +103,15 @@ def create_app(
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        # Allow local static/Live-Server previews to reach the Flask API seamlessly
+        response.headers.setdefault("Access-Control-Allow-Origin", os.getenv("CORS_ALLOW_ORIGIN", "*"))
+        response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+        response.headers.setdefault("Access-Control-Allow-Headers", "Content-Type")
         return response
+
+    @app.route("/api/<path:_subpath>", methods=["OPTIONS"])
+    def _api_preflight(_subpath: str):
+        return ("", 204)
 
     @app.get("/")
     def index():
