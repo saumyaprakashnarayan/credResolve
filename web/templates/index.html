@@ -3,20 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OpsFlow Agent — Autonomous Product &amp; Engineering Control Plane</title>
+  <title>OpsFlow — Raise &amp; Track Concerns</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <!--
-    web/templates/index.html — Colorful Premium Operational Control Plane
-    WHAT: Single-page workspace for natural-language issue intake, multi-thread
-          clarification, PRD & conflict governance, sandbox PR review, audit
-          traces, and live evaluations with rich visual hierarchy.
+    web/templates/index.html — Simple, Interactive & Clear Support Console
+    WHAT: User-first interface with a focused "Raise a Concern" home screen,
+          visual 5-step progress tracker, plain-English status guidance,
+          guided quick replies, and an optional "Admin / Demo Mode" toggle
+          that reveals role switching, fault simulation, audit traces, and evals.
+    WHY:  People raising concerns need an uncluttered, crystal-clear view of
+          what happened and what comes next, without engineering noise upfront.
   -->
   <div class="ambient-bg" aria-hidden="true"></div>
 
   <header class="topbar">
-    <div class="brand">
+    <div class="brand" id="goHomeBtn" style="cursor:pointer;" title="Return to home / raise a new concern">
       <div class="brand-logo" aria-hidden="true">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
@@ -26,147 +29,151 @@
       </div>
       <div>
         <div class="brand-title-row">
-          <h1>OpsFlow <span class="grad-text">Agent</span></h1>
-          <span class="dot" id="healthDot" title="System status"></span>
+          <h1>OpsFlow <span class="grad-text">Support</span></h1>
+          <span class="dot" id="healthDot" title="System online"></span>
           <span id="providerBadge" class="badge">Connecting...</span>
         </div>
-        <p class="subtitle">Autonomous Triage · Root-Cause Debugging · PRD &amp; Conflict Governance</p>
+        <p class="subtitle">Describe any issue or request — we investigate, clarify, and track it to closure</p>
       </div>
     </div>
 
-    <div class="controls">
-      <label class="ctrl" title="Switch active identity to test role-based permissions and multi-stakeholder flows">
-        <span>Acting As Role</span>
+    <div class="top-actions">
+      <button id="newConcernNavBtn" class="btn primary">+ New Concern</button>
+      <button id="modeToggleBtn" class="btn secondary" title="Switch between clean user view and full admin/evaluator tools">Admin &amp; Demo Tools: Off</button>
+      <button id="themeToggleBtn" class="btn icon-btn" title="Switch Light / Dark theme" aria-label="Toggle theme">Theme</button>
+    </div>
+  </header>
+
+  <!-- Progressive Disclosure Bar: hidden in Simple View, revealed in Admin / Demo Mode -->
+  <div id="adminToolbar" class="admin-toolbar hidden">
+    <div class="admin-group">
+      <label class="ctrl-inline">
+        <span>Role</span>
         <select id="actorRole">
           <option value="requester">Ops Requester</option>
           <option value="pm">Product Manager (PM)</option>
-          <option value="engineer">Engineer (Reviewer)</option>
+          <option value="engineer">Engineer</option>
           <option value="compliance_admin">Compliance Admin</option>
         </select>
       </label>
-      <label class="ctrl">
+      <label class="ctrl-inline">
         <span>User ID</span>
         <input id="actorId" value="ops_neha" />
       </label>
-      <label class="ctrl" title="Simulate runtime tool, test, or LLM faults to test recovery">
-        <span>Fault Simulation</span>
+      <span id="roleHintText" class="mono"></span>
+    </div>
+    <div class="admin-group">
+      <label class="ctrl-inline">
+        <span>Fault Sim</span>
         <select id="failureMode">
           <option value="none">Healthy (none)</option>
           <option value="test_failure">Test failure (CI fail)</option>
           <option value="tool_timeout">Tool timeout</option>
-          <option value="db_error">DB connection error</option>
+          <option value="db_error">DB error</option>
           <option value="invalid_llm_json">Malformed LLM JSON</option>
         </select>
       </label>
-      <div class="top-actions">
-        <button id="followupBtn" class="btn secondary" title="Check pending approvals, blockers, and validations">Follow-up Sweep</button>
-        <button id="evalBtn" class="btn accent" title="Run the 12-case automated evaluation suite">Run Evals</button>
-        <button id="themeToggleBtn" class="btn icon-btn" title="Toggle Light / Dark theme" aria-label="Toggle theme">Theme</button>
-      </div>
+      <button id="followupBtn" class="btn secondary sm">Follow-up Sweep</button>
+      <button id="evalBtn" class="btn accent sm">Run 12 Evals</button>
     </div>
-  </header>
-
-  <div class="role-banner" id="roleBanner"></div>
+  </div>
 
   <main class="layout">
     <aside class="sidebar">
-      <section class="panel panel-glow">
-        <h2>Submit a Request</h2>
-        <input id="newTitle" placeholder="Short title (optional)" />
-        <textarea id="newDesc" rows="3" placeholder="Describe an issue, question, or feature need in plain English..."></textarea>
-        <button id="createCaseBtn" class="btn primary full">Submit Request</button>
-      </section>
-
-      <section class="panel">
-        <h2>Sample Requests</h2>
-        <div class="scenario-grid">
-          <button class="chip chip-amber" data-scenario="1"><span class="chip-tag">BUG</span>Dashboard Mismatch</button>
-          <button class="chip chip-violet" data-scenario="2"><span class="chip-tag">PRD</span>Agent Productivity</button>
-          <button class="chip chip-cyan" data-scenario="3"><span class="chip-tag">RULE</span>After-7 PM Call Block</button>
-          <button class="chip chip-emerald" data-scenario="4"><span class="chip-tag">DIFF</span>Export CSV Reports</button>
-          <button class="chip chip-rose chip-wide" data-scenario="5"><span class="chip-tag">ESCALATE</span>Reconciliation Rounding Bug</button>
-        </div>
-      </section>
-
       <section class="panel cases-panel">
         <div class="panel-head">
-          <h2>Cases (<span id="caseCount">0</span>)</h2>
+          <h2>Recent Concerns (<span id="caseCount">0</span>)</h2>
           <button id="refreshCasesBtn" class="link-btn">Refresh</button>
         </div>
-        <input id="caseSearchInput" class="search-input" placeholder="Filter by title, status, or class..." />
+        <input id="caseSearchInput" class="search-input" placeholder="Search concerns..." />
         <div id="caseList" class="case-list"></div>
       </section>
     </aside>
 
     <section class="workspace">
-      <div id="emptyState" class="empty">
-        <div class="empty-hero">
-          <span class="hero-pill">AI Product &amp; Engineering Control Plane</span>
-          <h2>Turn vague ops requests into <span class="grad-text">verified fixes &amp; specs</span></h2>
-          <p>Select a case on the left, launch a sample request, or describe any problem to watch live evidence gathering, classification, sandbox patching, conflict protection, and audit tracing.</p>
-          <div class="how-grid">
-            <div class="how-card tone-cyan">
-              <div class="how-num">01</div>
-              <strong>Clarify &amp; Challenge</strong>
-              <span>Checks logs and rules first, then asks only missing, non-redundant questions.</span>
+      <!-- Focused, uncluttered Home View for raising a concern -->
+      <div id="homeView" class="home-view">
+        <div class="home-card">
+          <span class="hero-pill">Instant Triage &amp; Resolution</span>
+          <h2>What concern or request can we help you with?</h2>
+          <p class="home-sub">Tell us what looks wrong or what you need in plain English. You don't need technical logs or ticket templates — we check system data automatically and keep you updated.</p>
+
+          <div class="concern-form">
+            <input id="newTitle" class="title-input" placeholder="Short summary (optional — e.g., Dashboard numbers off)" />
+            <textarea id="newDesc" rows="4" placeholder="Describe what you're seeing or what you need... (e.g., 'The collection dashboard is showing incorrect numbers.')"></textarea>
+            <div class="form-footer">
+              <span class="mono">Press Submit to start automatic investigation</span>
+              <button id="createCaseBtn" class="btn primary">Submit Concern</button>
             </div>
-            <div class="how-card tone-violet">
-              <div class="how-num">02</div>
-              <strong>Classify &amp; Revisit</strong>
-              <span>Separates bugs, features, enhancements, duplicates, and compliance rules.</span>
-            </div>
-            <div class="how-card tone-emerald">
-              <div class="how-num">03</div>
-              <strong>Safe Sandbox Fixes</strong>
-              <span>Reproduces bugs, patches isolated Git branches, runs pytest, and opens PRs.</span>
-            </div>
-            <div class="how-card tone-rose">
-              <div class="how-num">04</div>
-              <strong>Protect Decisions</strong>
-              <span>Locks agreed PRD requirements and flags conflicts without silent overwrites.</span>
+          </div>
+
+          <div class="examples-wrap">
+            <span class="examples-label">Or click an example to try:</span>
+            <div class="example-pills">
+              <button class="example-pill tone-amber" data-scenario="1">Dashboard numbers look wrong</button>
+              <button class="example-pill tone-violet" data-scenario="2">We need AI to boost agent productivity</button>
+              <button class="example-pill tone-cyan" data-scenario="3">Agents blocked from calling after 7 PM</button>
+              <button class="example-pill tone-emerald" data-scenario="4">We need downloadable reports</button>
+              <button class="example-pill tone-rose" data-scenario="5">Net recovery reconciliation looks off</button>
             </div>
           </div>
         </div>
       </div>
 
+      <!-- Clear, Visual Case Tracking View -->
       <div id="caseDetail" class="hidden">
         <div class="case-header">
           <div>
             <div class="meta-row">
-              <button id="copyCaseIdBtn" class="mono copy-id" title="Copy Case ID"></button>
+              <button id="copyCaseIdBtn" class="mono copy-id" title="Copy tracking ID"></button>
               <span id="detailStatus" class="status-pill"></span>
               <span id="detailClass" class="class-pill"></span>
-              <span id="detailMetrics" class="metrics-pill"></span>
+              <span id="detailMetrics" class="metrics-pill admin-only hidden"></span>
             </div>
             <h2 id="detailTitle"></h2>
           </div>
-          <div id="validationActions" class="action-cluster hidden">
-            <button id="confirmFixBtn" class="btn ok">Confirm Fixed</button>
-            <button id="reopenFixBtn" class="btn danger">Still Broken (Reopen)</button>
-          </div>
+          <button id="backHomeBtn" class="btn secondary sm">+ Raise Another Concern</button>
         </div>
 
-        <div id="nextActionBanner" class="next-banner hidden"></div>
+        <!-- Visual 5-Stage Progress Stepper -->
+        <div id="progressStepper" class="stepper"></div>
 
+        <!-- Plain-English Status Summary & Next Action Card -->
+        <div id="nextActionBanner" class="next-banner"></div>
+
+        <!-- Clean User Tabs (Admin tabs auto-appear when Admin Mode is toggled) -->
         <nav class="tabs">
-          <button class="tab active" data-tab="chat">Conversation <span class="tab-badge" id="badge-chat"></span></button>
-          <button class="tab" data-tab="prd">PRD &amp; Conflicts <span class="tab-badge" id="badge-prd"></span></button>
-          <button class="tab" data-tab="eng">PRs, Tickets &amp; Feedback <span class="tab-badge" id="badge-eng"></span></button>
-          <button class="tab" data-tab="trace">Classification &amp; Audit <span class="tab-badge" id="badge-trace"></span></button>
-          <button class="tab" data-tab="kb">Knowledge &amp; Workflows</button>
+          <button class="tab active" data-tab="chat">Updates &amp; Conversation <span class="tab-badge" id="badge-chat"></span></button>
+          <button class="tab" data-tab="prd">Plan &amp; Decisions <span class="tab-badge" id="badge-prd"></span></button>
+          <button class="tab" data-tab="eng">Fixes &amp; Tickets <span class="tab-badge" id="badge-eng"></span></button>
+          <button class="tab admin-only hidden" data-tab="trace">Audit &amp; Reclassifications <span class="tab-badge" id="badge-trace"></span></button>
+          <button class="tab admin-only hidden" data-tab="kb">Knowledge &amp; Workflows</button>
         </nav>
 
         <div id="tab-chat" class="tab-body active">
-          <div class="context-strip" id="contextStrip"></div>
+          <div id="contextStrip" class="context-strip hidden"></div>
           <div id="messagesBox" class="messages"></div>
+
+          <!-- Inline Verification Card shown when a fix is delivered -->
+          <div id="verifyCard" class="verify-card hidden">
+            <div>
+              <strong>Please verify: Did this resolve your concern?</strong>
+              <p>Our automated checks passed. Confirm below to close this concern, or reopen it if you still see the issue.</p>
+            </div>
+            <div class="action-cluster">
+              <button id="confirmFixBtn" class="btn ok">Yes, It's Fixed</button>
+              <button id="reopenFixBtn" class="btn danger">No, Still Broken</button>
+            </div>
+          </div>
+
           <div id="quickSuggestions" class="quick-suggestions hidden"></div>
           <div class="composer">
-            <select id="threadType" title="Choose conversation thread">
+            <select id="threadType" class="admin-only hidden" title="Conversation thread">
               <option value="requester">Thread: Requester</option>
               <option value="stakeholder">Thread: Stakeholder</option>
               <option value="engineering">Thread: Engineering</option>
             </select>
-            <input id="replyInput" placeholder="Write a reply or press Enter to send..." />
+            <input id="replyInput" placeholder="Reply here or add more details (press Enter to send)..." />
             <button id="sendReplyBtn" class="btn primary">Send</button>
           </div>
         </div>

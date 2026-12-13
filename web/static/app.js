@@ -1,41 +1,33 @@
 /*
- * web/static/app.js — Interactive Control Plane Client
+ * web/static/app.js — Simple, Interactive & Clear Control Plane Client
  *
- * WHAT: Connects the browser UI to Flask API endpoints with toast feedback,
- *       loading states, human-readable PRD/diff/audit renderers, role hints,
- *       quick reply suggestions, and theme persistence.
+ * WHAT: Provides a calm, user-friendly flow for raising and tracking concerns:
+ *       - Clean Home View ("What concern can we help you with?")
+ *       - Visual 5-step progress stepper & plain-English status summary
+ *       - Guided quick replies & inline verification confirmation
+ *       - Progressive disclosure "Admin & Demo Mode" toggle for role switching,
+ *         fault simulation, audit timeline, workflow YAML editing, and evals
  */
 
 let currentCaseId = null;
 let currentBundle = null;
 let allCases = [];
 let selectedPrdVersion = null;
+let adminMode = false;
 
 const ROLE_INFO = {
-  requester: {
-    defaultId: "ops_neha",
-    hint: "Ops Requester: Submit issues, reply to clarifications, confirm resolved fixes, or reopen broken deliveries."
-  },
-  pm: {
-    defaultId: "pm_riya",
-    hint: "Product Manager: Resolve requirement conflicts, approve/reject PRDs, and decompose approved specs into tickets."
-  },
-  engineer: {
-    defaultId: "eng_raj",
-    hint: "Engineer: Review and merge/reject AI sandbox Pull Requests, inspect diffs/tests, and complete tickets."
-  },
-  compliance_admin: {
-    defaultId: "comp_admin",
-    hint: "Compliance Admin: Approve policy exceptions, resolve compliance conflicts, and edit live workflows.yaml."
-  }
+  requester: { defaultId: "ops_neha", hint: "Can submit concerns, reply to questions, and confirm/reopen fixes." },
+  pm: { defaultId: "pm_riya", hint: "Can approve PRDs and resolve requirement conflicts." },
+  engineer: { defaultId: "eng_raj", hint: "Can review & merge sandbox PRs and mark tickets done." },
+  compliance_admin: { defaultId: "comp_admin", hint: "Can resolve compliance conflicts and edit workflows.yaml." }
 };
 
-const SCENARIOS = {
-  1: { title: "Collection Dashboard Mismatch", description: "The collection dashboard is showing incorrect numbers.", role: "requester", actor: "ops_neha" },
-  2: { title: "AI Agent Productivity", description: "We need AI to improve agent productivity.", role: "requester", actor: "pm_riya" },
-  3: { title: "7 PM Outbound Calling Block", description: "The system is not allowing agents to call customers after 7 PM. Please fix this.", role: "requester", actor: "ops_vikram" },
-  4: { title: "Report Download Feature", description: "We need an option to download reports.", role: "requester", actor: "ops_anita" },
-  5: { title: "Reconciliation Net Recovery Bug", description: "Reconciliation net recovery calculation is wrong when pending or reversed payments exist.", role: "requester", actor: "fin_arjun" }
+const EXAMPLES = {
+  1: { title: "Collection Dashboard Mismatch", description: "The collection dashboard is showing incorrect numbers." },
+  2: { title: "AI Agent Productivity", description: "We need AI to improve agent productivity." },
+  3: { title: "7 PM Outbound Calling Block", description: "The system is not allowing agents to call customers after 7 PM. Please fix this." },
+  4: { title: "Report Download Feature", description: "We need an option to download reports." },
+  5: { title: "Reconciliation Net Recovery Bug", description: "Reconciliation net recovery calculation is wrong when pending or reversed payments exist." }
 };
 
 function showToast(message, type = "info") {
@@ -56,7 +48,7 @@ async function api(url, opts = {}) {
   try {
     data = await res.json();
   } catch {
-    data = { error: "Unexpected non-JSON response from server" };
+    data = { error: "Unexpected response from server" };
   }
   if (!res.ok) {
     const msg = data.message || data.error || "Request failed";
@@ -80,18 +72,38 @@ function setBusy(btn, busy, label) {
 
 function actorPayload() {
   return {
-    actor_id: document.getElementById("actorId").value.trim() || "user_1",
+    actor_id: document.getElementById("actorId").value.trim() || "ops_neha",
     actor_role: document.getElementById("actorRole").value
   };
 }
 
-function updateRoleBanner() {
+function setAdminMode(enabled) {
+  adminMode = enabled;
+  localStorage.setItem("opsflow_admin_mode", enabled ? "1" : "0");
+  const btn = document.getElementById("modeToggleBtn");
+  btn.textContent = enabled ? "Admin & Demo Tools: On" : "Admin & Demo Tools: Off";
+  btn.classList.toggle("active-mode", enabled);
+  document.getElementById("adminToolbar").classList.toggle("hidden", !enabled);
+  document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !enabled));
+  if (!enabled) {
+    const activeTab = document.querySelector(".tab.active")?.dataset.tab;
+    if (activeTab === "trace" || activeTab === "kb") switchTab("chat");
+  }
+  updateRoleHint();
+}
+
+function updateRoleHint() {
   const role = document.getElementById("actorRole").value;
-  const info = ROLE_INFO[role] || ROLE_INFO.requester;
-  document.getElementById("roleBanner").innerHTML = `
-    <span><span class="role-pill-tag role-${escapeHtml(role)}">${escapeHtml(role)}</span>${escapeHtml(info.hint)}</span>
-    <span class="mono">Tip: Switch roles above to test RBAC approval or stakeholder conflict flows.</span>
-  `;
+  document.getElementById("roleHintText").textContent = (ROLE_INFO[role] || ROLE_INFO.requester).hint;
+}
+
+function showHome() {
+  currentCaseId = null;
+  currentBundle = null;
+  document.getElementById("caseDetail").classList.add("hidden");
+  document.getElementById("homeView").classList.remove("hidden");
+  renderCaseList();
+  document.getElementById("newDesc").focus();
 }
 
 function switchTab(tabName) {
@@ -110,7 +122,7 @@ async function loadHealthAndCases() {
   try {
     const [health, caseRes] = await Promise.all([api("/api/health"), api("/api/cases")]);
     const badge = document.getElementById("providerBadge");
-    badge.textContent = health.llm_provider === "local" ? "Local Engine" : `Live: ${health.llm_provider}`;
+    badge.textContent = health.llm_provider === "local" ? "Offline Engine" : `AI: ${health.llm_provider}`;
     badge.className = `badge ${health.llm_provider === "local" ? "" : "live"}`;
     document.getElementById("healthDot").classList.remove("offline");
     document.getElementById("failureMode").value = health.failure_mode;
@@ -128,12 +140,31 @@ function statusDotClass(status) {
   return "warn";
 }
 
+function friendlyStatus(status) {
+  const map = {
+    INTAKE: "Received",
+    CLARIFYING: "Needs Your Reply",
+    INVESTIGATING: "Checking System",
+    SPECIFYING: "Drafting Plan",
+    BLOCKED_ON_CONFLICT: "Needs Alignment",
+    AWAITING_REVIEW: "Awaiting Eng Review",
+    AWAITING_APPROVAL: "Awaiting PM Approval",
+    IN_EXECUTION: "In Progress",
+    VERIFYING: "Ready to Confirm",
+    REOPENED: "Reopened",
+    DUPLICATE_LINKED: "Linked to Existing",
+    ESCALATED: "Sent to Engineer",
+    CLOSED: "Resolved & Closed"
+  };
+  return map[status] || (status || "").replace(/_/g, " ");
+}
+
 function renderCaseList() {
   const q = (document.getElementById("caseSearchInput").value || "").trim().toLowerCase();
   const filtered = allCases.filter(c =>
     !q ||
     c.title.toLowerCase().includes(q) ||
-    (c.status || "").toLowerCase().includes(q) ||
+    friendlyStatus(c.status).toLowerCase().includes(q) ||
     (c.classification || "").toLowerCase().includes(q)
   );
   const list = document.getElementById("caseList");
@@ -141,15 +172,11 @@ function renderCaseList() {
     <div class="case-item ${c.id === currentCaseId ? "active" : ""}" onclick="selectCase('${c.id}')">
       <div class="title"><span class="case-dot ${statusDotClass(c.status)}"></span>${escapeHtml(c.title)}</div>
       <div class="sub">
-        <span>${formatStatus(c.status)}</span>
-        <span>${c.classification || "pending"} · $${Number(c.total_cost_usd || 0).toFixed(4)}</span>
+        <span>${friendlyStatus(c.status)}</span>
+        <span>${(c.classification || "analyzing").replace(/_/g, " ")}</span>
       </div>
     </div>
-  `).join("") || "<p class='mono'>No matching cases.</p>";
-}
-
-function formatStatus(status) {
-  return (status || "").replace(/_/g, " ");
+  `).join("") || "<p class='mono'>No concerns yet — submit one on the right!</p>";
 }
 
 function renderMarkdownLite(raw) {
@@ -179,33 +206,76 @@ async function selectCase(caseId) {
   renderCaseList();
 }
 
+function renderStepper(status) {
+  const stages = [
+    { num: 1, label: "Received" },
+    { num: 2, label: "Clarify & Check" },
+    { num: 3, label: "Fix or Plan" },
+    { num: 4, label: "Review & Verify" },
+    { num: 5, label: "Closed" }
+  ];
+  let activeStep = 1;
+  let isBlocked = false;
+  if (status === "CLARIFYING") activeStep = 2;
+  else if (["INVESTIGATING", "SPECIFYING", "IN_EXECUTION"].includes(status)) activeStep = 3;
+  else if (["AWAITING_REVIEW", "AWAITING_APPROVAL", "VERIFYING"].includes(status)) activeStep = 4;
+  else if (["CLOSED", "DUPLICATE_LINKED"].includes(status)) activeStep = 5;
+  else if (["BLOCKED_ON_CONFLICT", "ESCALATED", "REOPENED"].includes(status)) {
+    activeStep = 3;
+    isBlocked = true;
+  }
+
+  document.getElementById("progressStepper").innerHTML = stages.map(st => {
+    let cls = "";
+    if (st.num < activeStep || (activeStep === 5 && st.num === 5)) cls = "done";
+    else if (st.num === activeStep) cls = isBlocked ? "blocked" : "current";
+    return `
+      <div class="step-node ${cls}">
+        <span class="step-num">${cls === "done" ? "✓" : st.num}</span>
+        <span class="step-label">${st.label}</span>
+      </div>
+    `;
+  }).join("");
+}
+
 function renderNextBanner(b) {
   const banner = document.getElementById("nextActionBanner");
   const c = b.case;
   let cls = "";
   let html = "";
 
+  const adminPrompt = !adminMode
+    ? `<button class="btn secondary sm" onclick="setAdminMode(true)">Open Admin Tools to Act</button>`
+    : "";
+
   if (c.status === "CLARIFYING") {
     cls = "warn";
-    html = `<span><strong>Clarification Needed:</strong> Waiting on <code>${escapeHtml(c.waiting_on_role || "requester")}</code> to answer open questions below.</span>`;
+    html = `<span><strong>Your input is needed:</strong> Answer the questions below so we can finish diagnosing or planning this without guessing.</span>`;
   } else if (c.status === "BLOCKED_ON_CONFLICT") {
     cls = "danger";
-    html = `<span><strong>Stakeholder Conflict Detected:</strong> Locked agreements preserved. Switch to <code>PM</code> or <code>Compliance Admin</code> to resolve.</span><button class="btn sm danger" onclick="switchTab('prd')">Review Conflict</button>`;
+    html = `<span><strong>Paused due to conflicting requests:</strong> Previously agreed decisions were kept safe. A PM or Compliance Admin needs to pick the final direction.</span>
+            <div class="action-cluster">${adminPrompt}<button class="btn sm danger" onclick="switchTab('prd')">View Conflict</button></div>`;
   } else if (c.status === "AWAITING_REVIEW") {
     cls = "warn";
-    html = `<span><strong>PR Ready for Engineering Review:</strong> Switch to <code>Engineer</code> role to inspect diff/tests and merge.</span><button class="btn sm primary" onclick="switchTab('eng')">Inspect PR</button>`;
+    html = `<span><strong>Fix ready for review:</strong> We verified a patch with automated tests. An Engineer needs to review and merge it.</span>
+            <div class="action-cluster">${adminPrompt}<button class="btn sm primary" onclick="switchTab('eng')">View Fix &amp; Diff</button></div>`;
   } else if (c.status === "AWAITING_APPROVAL") {
     cls = "warn";
-    html = `<span><strong>PRD Ready for Sign-off:</strong> Switch to <code>PM</code> role to review locked decisions and approve.</span><button class="btn sm primary" onclick="switchTab('prd')">Review PRD</button>`;
+    html = `<span><strong>Plan ready for sign-off:</strong> A Product Manager needs to review and approve the specification before engineering starts.</span>
+            <div class="action-cluster">${adminPrompt}<button class="btn sm primary" onclick="switchTab('prd')">View Plan</button></div>`;
   } else if (c.status === "VERIFYING") {
     cls = "ok";
-    html = `<span><strong>Fix Delivered:</strong> Automated checks ran. Confirm below as <code>Requester</code> if resolved or reopen if broken.</span>`;
+    html = `<span><strong>Fix delivered!</strong> Please confirm below whether your concern is completely resolved.</span>`;
   } else if (c.status === "ESCALATED") {
     cls = "danger";
-    html = `<span><strong>Escalated to Engineering:</strong> Automated resolution stopped safely and attached an investigation dossier.</span><button class="btn sm secondary" onclick="switchTab('eng')">View Dossier</button>`;
+    html = `<span><strong>Handed off to an Engineer:</strong> Automated resolution stopped safely and attached full diagnostic evidence so an engineer can take over immediately.</span>
+            <button class="btn sm secondary" onclick="switchTab('eng')">See Ticket</button>`;
+  } else if (c.status === "DUPLICATE_LINKED") {
+    cls = "ok";
+    html = `<span><strong>Linked to an existing concern:</strong> Updates on the primary case will apply here automatically.</span>`;
   } else if (c.status === "CLOSED") {
     cls = "ok";
-    html = `<span><strong>Closed:</strong> Case resolved and verified with complete audit trail.</span>`;
+    html = `<span><strong>All set — Closed:</strong> This concern is verified and complete.</span>`;
   } else {
     banner.classList.add("hidden");
     return;
@@ -222,25 +292,25 @@ function renderQuickSuggestions(b) {
 
   if (c.status === "CLARIFYING" && desc.includes("collection")) {
     suggestions.push({
-      label: "Reply with settled ledger details",
+      label: "Sample answer: Today's total is 21,700 vs 8,200 settled",
       thread: "requester",
       text: "Today's total on 2026-12-13 is 21,700 instead of 8,200 settled UPI payments."
     });
   } else if (c.status === "CLARIFYING" && desc.includes("productivity")) {
     suggestions.push({
-      label: "Provide wrap-up time bottleneck",
+      label: "Sample answer: Agents spend 4 mins on post-call notes",
       thread: "requester",
       text: "Agents spend 4 minutes after every call writing disposition notes; we want to cut post-call wrap-up time and AHT."
     });
   } else if (c.status === "CLARIFYING" && desc.includes("report")) {
     suggestions.push({
-      label: "Clarify masked CSV scope",
+      label: "Sample answer: Keep customer phones masked for ops",
       thread: "requester",
       text: "Daily settled CSV report should keep customer phones masked for ops managers."
     });
-  } else if (c.status === "AWAITING_APPROVAL" && (desc.includes("report") || b.agreed_decisions.length)) {
+  } else if (c.status === "AWAITING_APPROVAL" && adminMode && (desc.includes("report") || b.agreed_decisions.length)) {
     suggestions.push({
-      label: "Simulate contradictory stakeholder claim",
+      label: "Test conflict: Demand unmasked raw phone & PAN CSV",
       thread: "stakeholder",
       text: "All agents should download unmasked raw phone and PAN numbers in CSV without masking."
     });
@@ -251,7 +321,7 @@ function renderQuickSuggestions(b) {
     return;
   }
   box.classList.remove("hidden");
-  box.innerHTML = `<span class="mono">Quick reply:</span> ` + suggestions.map((s, idx) =>
+  box.innerHTML = `<span class="mono">Helpful quick reply:</span> ` + suggestions.map((s, idx) =>
     `<button class="suggest-chip" onclick="applySuggestion(${idx})">${escapeHtml(s.label)}</button>`
   ).join("");
   box._items = suggestions;
@@ -267,30 +337,29 @@ function applySuggestion(idx) {
 }
 
 function renderBundle(b) {
-  document.getElementById("emptyState").classList.add("hidden");
+  document.getElementById("homeView").classList.add("hidden");
   document.getElementById("caseDetail").classList.remove("hidden");
   const c = b.case;
   const idBtn = document.getElementById("copyCaseIdBtn");
   idBtn.textContent = c.id;
   idBtn.onclick = () => {
     navigator.clipboard?.writeText(c.id);
-    showToast(`Copied ${c.id}`, "info");
+    showToast(`Copied tracking ID ${c.id}`, "info");
   };
 
   const st = document.getElementById("detailStatus");
-  st.textContent = formatStatus(c.status);
+  st.textContent = friendlyStatus(c.status);
   st.className = `status-pill ${c.status}`;
   document.getElementById("detailClass").textContent = c.classification
-    ? `${formatStatus(c.classification)} (${Math.round((c.classification_confidence || 0) * 100)}%)`
-    : "analyzing...";
+    ? (c.classification || "").replace(/_/g, " ")
+    : "analyzing";
   document.getElementById("detailMetrics").textContent = `${c.total_tokens} tok · $${Number(c.total_cost_usd).toFixed(4)} · ${c.total_latency_ms}ms`;
   document.getElementById("detailTitle").textContent = c.title;
 
-  const valBox = document.getElementById("validationActions");
-  if (c.status === "VERIFYING") valBox.classList.remove("hidden");
-  else valBox.classList.add("hidden");
-
+  renderStepper(c.status);
   renderNextBanner(b);
+
+  document.getElementById("verifyCard").classList.toggle("hidden", c.status !== "VERIFYING");
 
   // Tab counts
   document.getElementById("badge-chat").textContent = b.messages.length || "";
@@ -301,41 +370,42 @@ function renderBundle(b) {
   document.getElementById("badge-eng").textContent = (b.pull_requests.length + b.tickets.length) || "";
   document.getElementById("badge-trace").textContent = b.audit_events.length || "";
 
-  // Context strip (human-readable chips)
+  // Context strip (only show when there are actual extracted facts, questions, or challenged assumptions)
   const ctx = b.context || {};
   const factEntries = Object.entries(ctx.known_facts || {});
-  const factsHtml = factEntries.length
-    ? factEntries.map(([k, v]) => `<span class="fact-chip"><strong>${escapeHtml(k)}:</strong> ${escapeHtml(typeof v === "string" ? v : JSON.stringify(v))}</span>`).join("")
-    : `<span class="mono">No structured facts extracted yet.</span>`;
-  const assumpHtml = (ctx.assumptions_challenged || []).length
-    ? `<div class="fact-row"><strong>Assumptions Challenged:</strong> ${ctx.assumptions_challenged.map(a => `<span class="fact-chip warn">${escapeHtml(a)}</span>`).join("")}</div>`
-    : "";
-  const qsHtml = (ctx.open_questions || []).length
-    ? `<div><strong>Open Questions:</strong><ul class="question-list">${ctx.open_questions.map(q => `<li>${escapeHtml(q)}</li>`).join("")}</ul></div>`
-    : "";
-  document.getElementById("contextStrip").innerHTML = `
-    <div class="fact-row"><strong>Known Context:</strong> ${factsHtml}</div>
-    ${assumpHtml}
-    ${qsHtml}
-  `;
+  const hasCtx = factEntries.length || (ctx.assumptions_challenged || []).length || (ctx.open_questions || []).length;
+  const ctxEl = document.getElementById("contextStrip");
+  ctxEl.classList.toggle("hidden", !hasCtx);
+  if (hasCtx) {
+    const factsHtml = factEntries.length
+      ? `<div class="fact-row"><strong>Understood so far:</strong> ${factEntries.map(([k, v]) => `<span class="fact-chip"><strong>${escapeHtml(k.replace(/_/g, " "))}:</strong> ${escapeHtml(typeof v === "string" ? v : JSON.stringify(v))}</span>`).join("")}</div>`
+      : "";
+    const assumpHtml = (ctx.assumptions_challenged || []).length
+      ? `<div class="fact-row"><strong>Important checks:</strong> ${ctx.assumptions_challenged.map(a => `<span class="fact-chip warn">${escapeHtml(a)}</span>`).join("")}</div>`
+      : "";
+    const qsHtml = (ctx.open_questions || []).length
+      ? `<div><strong>Still need from you:</strong><ul class="question-list">${ctx.open_questions.map(q => `<li>${escapeHtml(q)}</li>`).join("")}</ul></div>`
+      : "";
+    ctxEl.innerHTML = factsHtml + assumpHtml + qsHtml;
+  }
 
-  // Messages with colorful role avatars
+  // Messages
   const avatarFor = (role) => {
-    if (role === "agent_service") return ["ai", "AI"];
-    if (role === "pm") return ["pm", "PM"];
-    if (role === "engineer") return ["eng", "ENG"];
-    if (role === "compliance_admin") return ["comp", "CMP"];
-    return ["req", "OPS"];
+    if (role === "agent_service") return ["ai", "AI", "OpsFlow Assistant"];
+    if (role === "pm") return ["pm", "PM", "Product Manager"];
+    if (role === "engineer") return ["eng", "ENG", "Engineer"];
+    if (role === "compliance_admin") return ["comp", "CMP", "Compliance"];
+    return ["req", "YOU", "Requester"];
   };
   const msgBox = document.getElementById("messagesBox");
   msgBox.innerHTML = b.messages.map(m => {
-    const [avCls, avLbl] = avatarFor(m.sender_role);
+    const [avCls, avLbl, roleTitle] = avatarFor(m.sender_role);
     return `
       <div class="msg ${m.sender_role === "agent_service" ? "agent" : m.thread_type}">
         <div class="msg-meta">
           <span class="sender-wrap">
             <span class="avatar ${avCls}">${avLbl}</span>
-            <span>[${escapeHtml(m.thread_type)}] ${escapeHtml(m.sender_id)} · ${escapeHtml(m.sender_role)}</span>
+            <span>${escapeHtml(roleTitle)} (${escapeHtml(m.sender_id)})</span>
           </span>
           <span>${m.created_at.slice(11, 19)} UTC</span>
         </div>
@@ -346,7 +416,7 @@ function renderBundle(b) {
   msgBox.scrollTop = msgBox.scrollHeight;
   renderQuickSuggestions(b);
 
-  // PRD, Decisions & Conflicts
+  // Plan & Decisions (PRD + Conflicts)
   const prdHtml = [];
   if (b.conflicts.length) {
     prdHtml.push(b.conflicts.map(cf => `
@@ -358,23 +428,23 @@ function renderBundle(b) {
             <p>${escapeHtml(cf.existing_position)}</p>
           </div>
           <div class="conflict-col incoming-col">
-            <strong>Incoming Claim (${escapeHtml(cf.incoming_owner)} / ${cf.incoming_role})</strong>
+            <strong>Conflicting Request (${escapeHtml(cf.incoming_owner)} / ${cf.incoming_role})</strong>
             <p>${escapeHtml(cf.incoming_claim)}</p>
           </div>
         </div>
         <p><strong>Impact:</strong> ${escapeHtml(cf.impact_summary)}</p>
         ${cf.status === "OPEN" ? `
           <div class="action-cluster">
-            <button class="btn secondary" onclick="resolveConflict('${cf.id}', false)">Keep Locked Decision</button>
-            <button class="btn danger" onclick="resolveConflict('${cf.id}', true)">Adopt Incoming (Supersede)</button>
+            <button class="btn secondary" onclick="resolveConflict('${cf.id}', false)">Keep Agreed Decision</button>
+            <button class="btn danger" onclick="resolveConflict('${cf.id}', true)">Adopt New Request</button>
           </div>
         ` : `<p class="mono">Resolved by ${escapeHtml(cf.resolved_by || "")}: ${escapeHtml(cf.resolution_notes || "")}</p>`}
       </div>
     `).join(""));
   }
   if (b.agreed_decisions.length) {
-    prdHtml.push(`<div class="card locked"><h3>Agreed Decisions Ledger</h3>${
-      b.agreed_decisions.map(d => `<p><span class="status-pill ${d.status === "LOCKED" ? "CLOSED" : "REOPENED"}">${d.status}</span> <strong>${escapeHtml(d.topic)}:</strong> ${escapeHtml(d.statement)} <span class="mono">(${escapeHtml(d.agreed_by)})</span></p>`).join("")
+    prdHtml.push(`<div class="card locked"><h3>Protected Agreements</h3>${
+      b.agreed_decisions.map(d => `<p><span class="status-pill ${d.status === "LOCKED" ? "CLOSED" : "REOPENED"}">${d.status}</span> <strong>${escapeHtml(d.topic.replace(/_/g, " "))}:</strong> ${escapeHtml(d.statement)} <span class="mono">(${escapeHtml(d.agreed_by)})</span></p>`).join("")
     }</div>`);
   }
   if (b.prd_versions && b.prd_versions.length) {
@@ -390,7 +460,7 @@ function renderBundle(b) {
     prdHtml.push(`
       <div class="card">
         <div class="panel-head" style="margin-bottom:10px;">
-          <h3>PRD v${activeV.version} (${formatStatus(activeV.approval_status)})</h3>
+          <h3>Feature Plan (PRD v${activeV.version} · ${friendlyStatus(activeV.approval_status)})</h3>
           <select onchange="selectedPrdVersion=Number(this.value);renderBundle(currentBundle)">
             ${b.prd_versions.map(v => `<option value="${v.version}" ${v.version === activeV.version ? "selected" : ""}>Version ${v.version}</option>`).join("")}
           </select>
@@ -403,39 +473,39 @@ function renderBundle(b) {
     prdHtml.push(b.approvals.map(a => `
       <div class="card">
         <div class="panel-head">
-          <span><strong>Approval ${a.id}</strong> (${a.artifact_type} · requires <code>${a.target_role}</code>)</span>
+          <span><strong>Sign-off ${a.id}</strong> (requires <code>${a.target_role}</code>)</span>
           <span class="status-pill ${a.status === "APPROVED" ? "CLOSED" : a.status === "REJECTED" ? "ESCALATED" : "AWAITING_APPROVAL"}">${a.status}</span>
         </div>
         ${a.status === "PENDING" ? `
           <div class="action-cluster" style="margin-top:10px;">
-            <button class="btn primary" onclick="decideApproval('${a.id}', true)">Approve as Active Role</button>
+            <button class="btn primary" onclick="decideApproval('${a.id}', true)">Approve Plan</button>
             <button class="btn danger" onclick="decideApproval('${a.id}', false)">Request Changes</button>
           </div>` : ""}
       </div>
     `).join(""));
   }
-  document.getElementById("tab-prd").innerHTML = prdHtml.join("") || "<div class='card'>No PRD, locked decisions, or conflicts recorded for this case yet.</div>";
+  document.getElementById("tab-prd").innerHTML = prdHtml.join("") || "<div class='card'>No feature plan or requirement conflicts yet.</div>";
 
-  // Engineering PRs, Tickets & Feedback
+  // Fixes & Tickets
   const engHtml = [];
   if (b.pull_requests.length) {
     engHtml.push(b.pull_requests.map(pr => `
       <div class="card">
         <div class="panel-head">
-          <h3>${pr.id}: ${escapeHtml(pr.title)}</h3>
-          <span class="status-pill ${pr.status === "MERGED" ? "CLOSED" : pr.status === "REJECTED" ? "ESCALATED" : "AWAITING_REVIEW"}">${pr.status}</span>
+          <h3>Code Fix ${pr.id}: ${escapeHtml(pr.title)}</h3>
+          <span class="status-pill ${pr.status === "MERGED" ? "CLOSED" : pr.status === "REJECTED" ? "ESCALATED" : "AWAITING_REVIEW"}">${friendlyStatus(pr.status)}</span>
         </div>
-        <p class="mono">Branch: ${escapeHtml(pr.branch_name)} · Pytest Passed: ${pr.tests_passed ? "YES" : "NO"}</p>
-        <p><strong>Root Cause:</strong> ${escapeHtml(pr.root_cause)}</p>
-        ${renderDiff(pr.diff_text)}
+        <p><strong>What caused the issue:</strong> ${escapeHtml(pr.root_cause)}</p>
+        <p class="mono">Automated tests: ${pr.tests_passed ? "Passed ✓" : "Failed"} · Branch: ${escapeHtml(pr.branch_name)}</p>
         <details style="margin-top:8px;">
-          <summary class="mono" style="cursor:pointer;">Test Execution Output</summary>
+          <summary class="mono" style="cursor:pointer;">Inspect Code Changes &amp; Test Log</summary>
+          <div style="margin-top:8px;">${renderDiff(pr.diff_text)}</div>
           <pre>${escapeHtml(pr.test_summary)}</pre>
         </details>
         ${pr.status === "AWAITING_REVIEW" ? `
           <div class="action-cluster" style="margin-top:10px;">
-            <button class="btn ok" onclick="reviewPR('${pr.id}', true)">Approve &amp; Merge PR</button>
-            <button class="btn danger" onclick="reviewPR('${pr.id}', false)">Reject PR</button>
+            <button class="btn ok" onclick="reviewPR('${pr.id}', true)">Approve &amp; Merge Fix</button>
+            <button class="btn danger" onclick="reviewPR('${pr.id}', false)">Reject Fix</button>
           </div>` : ""}
       </div>
     `).join(""));
@@ -444,31 +514,32 @@ function renderBundle(b) {
     engHtml.push(b.tickets.map(t => `
       <div class="card">
         <div class="panel-head">
-          <h3>${t.id}: ${escapeHtml(t.title)}</h3>
+          <h3>Ticket ${t.id}: ${escapeHtml(t.title)}</h3>
           <span class="status-pill ${t.status === "DONE" ? "CLOSED" : t.status === "BLOCKED" ? "ESCALATED" : "CLARIFYING"}">${t.status}</span>
         </div>
         <p>${escapeHtml(t.description)}</p>
         ${(t.acceptance_criteria || []).length ? `<strong>Acceptance Criteria:</strong><ul>${t.acceptance_criteria.map(ac => `<li>${escapeHtml(ac)}</li>`).join("")}</ul>` : ""}
-        ${Object.keys(t.investigation_dossier || {}).length ? `<details><summary class="mono" style="cursor:pointer;">Investigation Dossier</summary><pre>${escapeHtml(JSON.stringify(t.investigation_dossier, null, 2))}</pre></details>` : ""}
+        ${Object.keys(t.investigation_dossier || {}).length ? `<details><summary class="mono" style="cursor:pointer;">Technical Investigation Details</summary><pre>${escapeHtml(JSON.stringify(t.investigation_dossier, null, 2))}</pre></details>` : ""}
         ${t.status !== "DONE" ? `<button class="btn primary sm" style="margin-top:8px;" onclick="completeTicket('${t.id}')">Mark Ticket Done</button>` : ""}
       </div>
     `).join(""));
   }
   engHtml.push(`
     <div class="card">
-      <h3>Record Human Correction (Continuous Learning)</h3>
+      <h3>Flag an Incorrect Response</h3>
+      <p class="mono" style="margin-top:-4px;margin-bottom:8px;">Help the assistant learn from mistakes so it doesn't repeat them.</p>
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <input id="fbAction" placeholder="What did the agent get wrong? (e.g., Treated 7 PM restriction as a bug)" />
-        <input id="fbCorrection" placeholder="What should it have done? (e.g., Check RULE-COMP-001 first)" />
-        <input id="fbReason" placeholder="Reasoning / policy reference" />
-        <div><button class="btn secondary" onclick="submitFeedback()">Save Lesson to Knowledge Base</button></div>
+        <input id="fbAction" placeholder="What went wrong?" />
+        <input id="fbCorrection" placeholder="What should have happened instead?" />
+        <input id="fbReason" placeholder="Why / rule reference (optional)" />
+        <div><button class="btn secondary" onclick="submitFeedback()">Save Correction</button></div>
       </div>
       ${b.feedback.map(f => `<p class="mono" style="margin-top:8px;">Saved ${f.id}: ${escapeHtml(f.human_correction)}</p>`).join("")}
     </div>
   `);
   document.getElementById("tab-eng").innerHTML = engHtml.join("");
 
-  // Classification History & Audit Trace Table
+  // Admin-only Trace Tab
   const traceHtml = [
     `<div class="card"><h3>Classification &amp; Reclassification History</h3>${
       b.classification_history.map(h => `
@@ -483,10 +554,10 @@ function renderBundle(b) {
     `<div class="card"><h3>Follow-up Nudges (${b.followups.length})</h3>${
       b.followups.map(n => `<p class="mono">[${n.target_role}] ${escapeHtml(n.message)}</p>`).join("") || "<p class='mono'>No automated follow-ups emitted yet.</p>"
     }</div>`,
-    `<div class="card"><h3>Execution &amp; Audit Timeline (${b.audit_events.length} events)</h3>
+    `<div class="card"><h3>Audit Timeline (${b.audit_events.length} events)</h3>
       <div style="overflow-x:auto;">
         <table class="audit-table">
-          <thead><tr><th>Time</th><th>Event</th><th>Tool</th><th>Tier</th><th>Latency</th><th>Summary</th></tr></thead>
+          <thead><tr><th>Time</th><th>Event</th><th>Tool</th><th>Tier</th><th>Latency</th><th>Details</th></tr></thead>
           <tbody>
             ${b.audit_events.map(e => `
               <tr>
@@ -511,16 +582,14 @@ async function loadKbAndWorkflow() {
   document.getElementById("tab-kb").innerHTML = `
     <div class="card">
       <div class="panel-head" style="margin-bottom:8px;">
-        <h3>Tiered Knowledge Base (${kbRes.results.length} items)</h3>
+        <h3>Knowledge Base (${kbRes.results.length} items)</h3>
         <input id="kbSearchInput" placeholder="Search knowledge..." style="width:240px;" oninput="filterKbItems(this.value)" />
       </div>
-      <div id="kbItemsContainer">
-        ${renderKbCards(kbRes.results)}
-      </div>
+      <div id="kbItemsContainer">${renderKbCards(kbRes.results)}</div>
     </div>
     <div class="card">
-      <h3>Live Declarative Workflow Config (workflows.yaml)</h3>
-      <p class="mono">Editable by <code>compliance_admin</code>. Changes apply immediately on save.</p>
+      <h3>Live Workflow Rules (workflows.yaml)</h3>
+      <p class="mono">Editable by <code>compliance_admin</code>.</p>
       <textarea id="wfYamlEditor" rows="15" style="width:100%;font-family:monospace;">${escapeHtml(wfRes.yaml)}</textarea>
       <button class="btn primary" onclick="saveWorkflows()" style="margin-top:8px;">Save Workflow YAML</button>
     </div>
@@ -570,7 +639,7 @@ async function decideApproval(approvalId, approved) {
   });
   renderBundle(bundle);
   await loadHealthAndCases();
-  showToast(approved ? "PRD approved and ticket created" : "Changes requested", "ok");
+  showToast(approved ? "Plan approved & ticket created" : "Changes requested", "ok");
 }
 
 async function reviewPR(prId, merge) {
@@ -580,7 +649,7 @@ async function reviewPR(prId, merge) {
   });
   renderBundle(bundle);
   await loadHealthAndCases();
-  showToast(merge ? "PR merged — awaiting requester confirmation" : "PR rejected & case reopened", "info");
+  showToast(merge ? "Fix merged — awaiting confirmation" : "Fix rejected & reopened", "info");
 }
 
 async function completeTicket(ticketId) {
@@ -590,7 +659,7 @@ async function completeTicket(ticketId) {
   });
   renderBundle(bundle);
   await loadHealthAndCases();
-  showToast("Ticket completed — moved to verification", "ok");
+  showToast("Ticket done — ready to verify", "ok");
 }
 
 async function submitFeedback() {
@@ -604,8 +673,7 @@ async function submitFeedback() {
     })
   });
   await selectCase(currentCaseId);
-  await loadKbAndWorkflow();
-  showToast("Feedback promoted to knowledge base", "ok");
+  showToast("Correction saved to knowledge base", "ok");
 }
 
 function escapeHtml(s) {
@@ -613,10 +681,15 @@ function escapeHtml(s) {
 }
 
 // Event bindings
+document.getElementById("goHomeBtn").onclick = showHome;
+document.getElementById("newConcernNavBtn").onclick = showHome;
+document.getElementById("backHomeBtn").onclick = showHome;
+document.getElementById("modeToggleBtn").onclick = () => setAdminMode(!adminMode);
+
 document.getElementById("actorRole").onchange = (e) => {
   const info = ROLE_INFO[e.target.value];
   if (info) document.getElementById("actorId").value = info.defaultId;
-  updateRoleBanner();
+  updateRoleHint();
 };
 
 document.getElementById("caseSearchInput").oninput = renderCaseList;
@@ -625,8 +698,8 @@ document.getElementById("createCaseBtn").onclick = async () => {
   const btn = document.getElementById("createCaseBtn");
   const title = document.getElementById("newTitle").value.trim();
   const description = document.getElementById("newDesc").value.trim();
-  if (!description) return showToast("Please describe the issue or request first.", "warn");
-  setBusy(btn, true, "Analyzing & Running Tools...");
+  if (!description) return showToast("Please describe your concern or request first.", "warn");
+  setBusy(btn, true, "Analyzing Concern...");
   try {
     const bundle = await api("/api/cases", {
       method: "POST",
@@ -637,31 +710,20 @@ document.getElementById("createCaseBtn").onclick = async () => {
     currentCaseId = bundle.case.id;
     renderBundle(bundle);
     await loadHealthAndCases();
-    showToast(`Case ${bundle.case.id} created`, "ok");
+    switchTab("chat");
+    showToast("Concern submitted", "ok");
   } finally {
     setBusy(btn, false);
   }
 };
 
-document.querySelectorAll(".chip[data-scenario]").forEach(btn => {
-  btn.onclick = async () => {
-    const s = SCENARIOS[btn.dataset.scenario];
-    document.getElementById("actorRole").value = s.role;
-    document.getElementById("actorId").value = s.actor;
-    updateRoleBanner();
-    setBusy(btn, true, "Running...");
-    try {
-      const bundle = await api("/api/cases", {
-        method: "POST",
-        body: JSON.stringify({ actor_id: s.actor, actor_role: s.role, title: s.title, description: s.description })
-      });
-      currentCaseId = bundle.case.id;
-      renderBundle(bundle);
-      await loadHealthAndCases();
-      switchTab("chat");
-    } finally {
-      setBusy(btn, false);
-    }
+document.querySelectorAll(".example-pill[data-scenario]").forEach(btn => {
+  btn.onclick = () => {
+    const s = EXAMPLES[btn.dataset.scenario];
+    if (!s) return;
+    document.getElementById("newTitle").value = s.title;
+    document.getElementById("newDesc").value = s.description;
+    document.getElementById("newDesc").focus();
   };
 });
 
@@ -674,7 +736,7 @@ async function sendReply() {
   const msgBox = document.getElementById("messagesBox");
   const thinking = document.createElement("div");
   thinking.className = "msg agent thinking";
-  thinking.textContent = "Agent is thinking and checking tools...";
+  thinking.textContent = "Checking systems and preparing next update...";
   msgBox.appendChild(thinking);
   msgBox.scrollTop = msgBox.scrollHeight;
 
@@ -708,11 +770,11 @@ document.getElementById("replyInput").onkeydown = (e) => {
 document.getElementById("confirmFixBtn").onclick = async () => {
   const bundle = await api(`/api/cases/${currentCaseId}/validate`, {
     method: "POST",
-    body: JSON.stringify({ ...actorPayload(), resolved: true, notes: "Verified fixed" })
+    body: JSON.stringify({ ...actorPayload(), resolved: true, notes: "Confirmed fixed by requester" })
   });
   renderBundle(bundle);
   await loadHealthAndCases();
-  showToast("Issue confirmed resolved and closed", "ok");
+  showToast("Marked resolved & closed", "ok");
 };
 
 document.getElementById("reopenFixBtn").onclick = async () => {
@@ -722,7 +784,7 @@ document.getElementById("reopenFixBtn").onclick = async () => {
   });
   renderBundle(bundle);
   await loadHealthAndCases();
-  showToast("Case reopened for further investigation", "warn");
+  showToast("Concern reopened for follow-up", "warn");
 };
 
 document.getElementById("failureMode").onchange = async (e) => {
@@ -740,13 +802,13 @@ document.getElementById("evalBtn").onclick = async () => {
   const btn = document.getElementById("evalBtn");
   const box = document.getElementById("evalOutput");
   box.classList.remove("hidden");
-  box.innerHTML = "<p>Running 12-case AI Evaluation Suite...</p>";
-  setBusy(btn, true, "Running Evals...");
+  box.innerHTML = "<p>Running 12-case evaluation suite...</p>";
+  setBusy(btn, true, "Running...");
   try {
     const r = await api("/api/evals/run", { method: "POST", body: "{}" });
     box.innerHTML = `
       <div class="panel-head">
-        <h3>AI Evaluation Results</h3>
+        <h3>Evaluation Results</h3>
         <button class="btn secondary sm" onclick="document.getElementById('evalOutput').classList.add('hidden')">Close</button>
       </div>
       <div class="kpi-row">
@@ -793,6 +855,6 @@ document.querySelectorAll(".tab").forEach(tab => {
   tab.onclick = () => switchTab(tab.dataset.tab);
 });
 
-updateRoleBanner();
+setAdminMode(localStorage.getItem("opsflow_admin_mode") === "1");
 loadHealthAndCases();
 loadKbAndWorkflow();
