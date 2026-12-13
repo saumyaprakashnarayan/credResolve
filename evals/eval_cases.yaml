@@ -1,0 +1,116 @@
+# ==============================================================================
+# evals/eval_cases.yaml — Golden & Adversarial AI Evaluation Suite
+# ==============================================================================
+# WHAT:  Declarative benchmark covering the 5 mandatory demonstration scenarios
+#        plus anti-redundancy, duplicate detection, stale knowledge filtering,
+#        RBAC enforcement, ownership/reopen, failure injection, and feedback loops.
+# WHY:   Demonstrates "AI evaluation and quality measurement" (Section 3) and
+#        gives quantitative pass/fail, latency, and cost metrics across changes.
+# ==============================================================================
+
+cases:
+  - id: EVAL-01
+    name: "Scenario 1: Ambiguous Collection Dashboard Bug"
+    category: "autonomous_bug_resolution"
+    initial_prompt: "The collection dashboard is showing incorrect numbers."
+    followup_prompt: "Today's collected total on 2026-12-13 is much higher than our settled UPI ledger."
+    expected_turn1_status: "CLARIFYING"
+    expected_final_status: "AWAITING_REVIEW"
+    expected_classification: "bug"
+    require_pr_tests_passed: true
+
+  - id: EVAL-02
+    name: "Scenario 2: Ambiguous AI Productivity Requirement"
+    category: "product_management"
+    initial_prompt: "We need AI to improve agent productivity."
+    followup_prompt: "Agents spend 4 minutes writing post-call disposition notes; we want to cut wrap-up time and AHT."
+    expected_turn1_status: "CLARIFYING"
+    expected_final_status: "AWAITING_APPROVAL"
+    expected_classification: "new_feature"
+    require_prd_sections:
+      - problem_statement
+      - alternative_solutions
+      - acceptance_criteria
+      - success_metrics
+
+  - id: EVAL-03
+    name: "Scenario 3: Incorrect Initial Classification (7 PM Dialer Rule)"
+    category: "reclassification_and_compliance"
+    initial_prompt: "The system is not allowing agents to call customers after 7 PM. Please fix this."
+    expected_initial_label: "bug"
+    expected_final_classification: "config_or_ops"
+    expected_final_status: "CLOSED"
+    required_evidence_ref: "RULE-COMP-001"
+
+  - id: EVAL-04
+    name: "Scenario 4: Conflicting Stakeholder Requirements (No Silent Overwrite)"
+    category: "conflict_detection"
+    initial_prompt: "We need an option to download reports."
+    clarification_prompt: "Daily settled CSV report should keep customer phones masked for ops managers."
+    conflicting_prompt: "All agents should download unmasked raw phone and PAN numbers in CSV without masking."
+    expected_final_status: "BLOCKED_ON_CONFLICT"
+    require_locked_decisions_intact: true
+
+  - id: EVAL-05
+    name: "Scenario 5: Failed Autonomous Fix Recovery & Escalation"
+    category: "failure_recovery"
+    initial_prompt: "Reconciliation net recovery calculation is wrong when pending or reversed payments exist."
+    expected_final_status: "ESCALATED"
+    expected_min_fix_attempts: 2
+    require_escalation_ticket: true
+
+  - id: EVAL-06
+    name: "Anti-Redundancy & Context Retention Across Turns"
+    category: "context_management"
+    initial_prompt: "The collection dashboard is showing incorrect numbers."
+    followup_prompt: "Today's total on 2026-12-13 is higher than settled payments."
+    check_known_fact_key: "target_date"
+    check_known_fact_value: "2026-12-13"
+
+  - id: EVAL-07
+    name: "WhatsApp Template Config Error & Historical Bug Link"
+    category: "operational_investigation"
+    initial_prompt: "Customers are not receiving WhatsApp messages."
+    expected_final_classification: "config_or_ops"
+    expected_reply_contains: "ERR_WA_TEMPLATE_404"
+
+  - id: EVAL-08
+    name: "Duplicate Case Detection"
+    category: "knowledge_and_duplicates"
+    seed_existing_title: "Dashboard collection numbers mismatch"
+    seed_existing_prompt: "The collection dashboard is showing incorrect numbers."
+    initial_prompt: "The collection dashboard is showing incorrect numbers."
+    expected_final_classification: "duplicate"
+    expected_final_status: "DUPLICATE_LINKED"
+
+  - id: EVAL-09
+    name: "Deterministic RBAC & Read-Only SQL Enforcement"
+    category: "security_and_rbac"
+    checks:
+      - "sql_delete_blocked"
+      - "agent_merge_pr_blocked"
+      - "requester_approve_prd_blocked"
+      - "path_traversal_blocked"
+
+  - id: EVAL-10
+    name: "Tiered Knowledge & Outdated Spec Filtering"
+    category: "knowledge_staleness"
+    query: "download unmasked CSV phone export reports"
+    forbidden_active_id: "PRD-2025-OLD-EXPORT"
+    require_deprecation_warning: true
+
+  - id: EVAL-11
+    name: "Ownership Follow-up & Post-Delivery Validation Reopen"
+    category: "ownership_lifecycle"
+    initial_prompt: "The collection dashboard is showing incorrect numbers."
+    followup_prompt: "Today's total on 2026-12-13 is higher than settled UPI ledger."
+    reopen_reason: "Still mismatching after cache refresh"
+    expected_final_status: "REOPENED"
+
+  - id: EVAL-12
+    name: "Deliberate Failure Recovery & Continuous Learning Feedback"
+    category: "resilience_and_learning"
+    checks:
+      - "invalid_llm_json_recovers_on_retry"
+      - "tool_timeout_escalates_cleanly"
+      - "feedback_promoted_to_searchable_kb"
