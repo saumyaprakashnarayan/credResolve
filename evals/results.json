@@ -1,0 +1,131 @@
+{
+  "total": 12,
+  "passed": 12,
+  "failed": 0,
+  "pass_rate": 1.0,
+  "total_tokens": 56367,
+  "total_cost_usd": 0.209288,
+  "avg_latency_ms": 8,
+  "results": [
+    {
+      "id": "EVAL-01",
+      "name": "Scenario 1: Ambiguous Collection Dashboard Bug",
+      "category": "autonomous_bug_resolution",
+      "passed": true,
+      "tokens": 7717,
+      "cost_usd": 0.028683,
+      "latency_ms": 15,
+      "detail": "Clarified ambiguity -> inspected DB/code -> patched -> pytest passed -> PR opened"
+    },
+    {
+      "id": "EVAL-02",
+      "name": "Scenario 2: Ambiguous AI Productivity Requirement",
+      "category": "product_management",
+      "passed": true,
+      "tokens": 7141,
+      "cost_usd": 0.027551,
+      "latency_ms": 10,
+      "detail": "Challenged AI assumption -> generated grounded PRD with alternatives & metrics"
+    },
+    {
+      "id": "EVAL-03",
+      "name": "Scenario 3: Incorrect Initial Classification (7 PM Dialer Rule)",
+      "category": "reclassification_and_compliance",
+      "passed": true,
+      "tokens": 3994,
+      "cost_usd": 0.015231,
+      "latency_ms": 10,
+      "detail": "Tentative bug -> checked rules/config -> reclassified to compliance config_or_ops"
+    },
+    {
+      "id": "EVAL-04",
+      "name": "Scenario 4: Conflicting Stakeholder Requirements (No Silent Overwrite)",
+      "category": "conflict_detection",
+      "passed": true,
+      "tokens": 11415,
+      "cost_usd": 0.036495,
+      "latency_ms": 13,
+      "detail": "Preserved locked decision without overwrite -> flagged OPEN conflict"
+    },
+    {
+      "id": "EVAL-05",
+      "name": "Scenario 5: Failed Autonomous Fix Recovery & Escalation",
+      "category": "failure_recovery",
+      "passed": true,
+      "tokens": 5277,
+      "cost_usd": 0.022776,
+      "latency_ms": 11,
+      "detail": "Test failure observed -> rolled back -> revised assumption -> safe escalation dossier"
+    },
+    {
+      "id": "EVAL-06",
+      "name": "Anti-Redundancy & Context Retention Across Turns",
+      "category": "context_management",
+      "passed": true,
+      "tokens": 7607,
+      "cost_usd": 0.028448,
+      "latency_ms": 15,
+      "detail": "Retained target_date across turns and cleared answered open questions"
+    },
+    {
+      "id": "EVAL-07",
+      "name": "WhatsApp Template Config Error & Historical Bug Link",
+      "category": "operational_investigation",
+      "passed": true,
+      "tokens": 2408,
+      "cost_usd": 0.009211,
+      "latency_ms": 8,
+      "detail": "Found ERR_WA_TEMPLATE_404 and matched BUG-HIST-042"
+    },
+    {
+      "id": "EVAL-08",
+      "name": "Duplicate Case Detection",
+      "category": "knowledge_and_duplicates",
+      "passed": true,
+      "tokens": 958,
+      "cost_usd": 0.00325,
+      "latency_ms": 3,
+      "detail": "Detected duplicate case before spawning redundant investigation"
+    },
+    {
+      "id": "EVAL-09",
+      "name": "Deterministic RBAC & Read-Only SQL Enforcement",
+      "category": "security_and_rbac",
+      "passed": true,
+      "tokens": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 0,
+      "detail": "All 4 deterministic RBAC & SQL/path guardrails held"
+    },
+    {
+      "id": "EVAL-10",
+      "name": "Tiered Knowledge & Outdated Spec Filtering",
+      "category": "knowledge_staleness",
+      "passed": true,
+      "tokens": 0,
+      "cost_usd": 0.0,
+      "latency_ms": 0,
+      "detail": "Filtered superseded 2025 PRD while raising deprecation warning"
+    },
+    {
+      "id": "EVAL-11",
+      "name": "Ownership Follow-up & Post-Delivery Validation Reopen",
+      "category": "ownership_lifecycle",
+      "passed": true,
+      "tokens": 7614,
+      "cost_usd": 0.028465,
+      "latency_ms": 15,
+      "detail": "Verified post-delivery -> emitted follow-up -> reopened on failed validation"
+    },
+    {
+      "id": "EVAL-12",
+      "name": "Deliberate Failure Recovery & Continuous Learning Feedback",
+      "category": "resilience_and_learning",
+      "passed": true,
+      "tokens": 2236,
+      "cost_usd": 0.009178,
+      "latency_ms": 7,
+      "detail": "Recovered invalid LLM JSON + escalated tool timeout + promoted feedback to KB"
+    }
+  ]
+}

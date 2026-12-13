@@ -39,6 +39,9 @@
 !.env.example
 !.gitignore
 !README.md
+!ARCHITECTURE.md
+!DECISION_LOG.md
+!LIMITATIONS.md
 
 # Re-ignore generated, runtime, cache, and dependency artifacts even if they
 # contain matching extensions (e.g., .json logs or .py caches).

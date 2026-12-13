@@ -46,6 +46,15 @@ Users submit requests in natural language across multiple conversation threads (
 
 ---
 
+## Documentation & Artifacts
+
+- **Architecture & Design:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Decision Log & Trade-offs:** [DECISION_LOG.md](DECISION_LOG.md)
+- **Known Limitations:** [LIMITATIONS.md](LIMITATIONS.md)
+- **Saved AI Evaluation Results:** [evals/results.json](evals/results.json)
+
+---
+
 ## Repository Structure
 
 ```text
@@ -124,8 +133,8 @@ docker compose up --build
 ## Verification & Evaluation
 
 ```bash
-# Run the 12-case automated evaluation suite (prints token, cost, and latency table)
-python3 -m evals.run_evals
+# Run the 12-case automated evaluation suite (prints table; add --save to write evals/results.json)
+python3 -m evals.run_evals --save
 
 # Run platform unit, RBAC/API integration, and full eval tests
 pytest -v

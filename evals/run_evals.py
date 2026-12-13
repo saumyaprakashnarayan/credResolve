@@ -272,10 +272,21 @@ def run_all_evals(use_live_llm: bool = False) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    import argparse
+    import json
     from rich.console import Console
     from rich.table import Table
 
-    report = run_all_evals()
+    parser = argparse.ArgumentParser(description="Run OpsFlow AI evaluation suite.")
+    parser.add_argument("--live", action="store_true", help="Run against configured live LLM provider instead of local mode.")
+    parser.add_argument("--save", nargs="?", const="evals/results.json", help="Save JSON report to disk (default: evals/results.json).")
+    args = parser.parse_args()
+
+    report = run_all_evals(use_live_llm=args.live)
+    if args.save:
+        out_path = Path(args.save)
+        out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
     console = Console()
     table = Table(title=f"AI Evaluation Suite — {report['passed']}/{report['total']} Passed (Rate: {report['pass_rate']*100:.1f}%)")
     table.add_column("ID")
