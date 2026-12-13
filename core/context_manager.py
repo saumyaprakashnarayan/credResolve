@@ -99,6 +99,11 @@ class ContextManager:
             raise ValueError(f"Unknown case_id: {case_id}")
         summary = self.compact_if_needed(case_id)
         recent_messages = bundle["messages"][-8:]
+        prior_tools = [
+            e["tool_name"]
+            for e in bundle["audit_events"]
+            if e["event_type"] == "tool_call" and e.get("tool_name")
+        ]
         return {
             "case": bundle["case"],
             "known_facts": bundle["context"]["known_facts"],
@@ -106,6 +111,7 @@ class ContextManager:
             "open_questions": bundle["context"]["open_questions"],
             "hypotheses": bundle["context"]["hypotheses"],
             "conversation_summary": summary,
+            "prior_tools_used": prior_tools,
             "recent_messages": [
                 {
                     "thread": m["thread_type"],

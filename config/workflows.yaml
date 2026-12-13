@@ -34,6 +34,7 @@ states:
       - INVESTIGATING
       - SPECIFYING
       - DUPLICATE_LINKED
+      - CLOSED
       - ESCALATED
   CLARIFYING:
     description: "Gathering missing context or challenging ambiguous statements."
@@ -41,6 +42,8 @@ states:
       - CLARIFYING
       - INVESTIGATING
       - SPECIFYING
+      - AWAITING_REVIEW
+      - AWAITING_APPROVAL
       - DUPLICATE_LINKED
       - BLOCKED_ON_CONFLICT
       - CLOSED
@@ -123,7 +126,7 @@ states:
       - REOPENED
 
 budgets:
-  max_agent_steps_per_turn: 8
+  max_agent_steps_per_turn: 14
   max_autonomous_fix_attempts: 2
   max_clarifying_questions_per_turn: 3
   min_classification_confidence: 0.70
