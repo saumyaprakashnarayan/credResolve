@@ -21,8 +21,10 @@ async function detectApiBase() {
   if (window.location.protocol !== "file:") {
     candidates.push("");
   }
-  if (!candidates.includes("http://127.0.0.1:5050")) candidates.push("http://127.0.0.1:5050");
-  if (!candidates.includes("http://localhost:5050")) candidates.push("http://localhost:5050");
+  const isLocal = window.location.protocol === "file:" || ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  if (isLocal) {
+    candidates.push("http://127.0.0.1:5050", "http://localhost:5050");
+  }
 
   for (const base of candidates) {
     try {
