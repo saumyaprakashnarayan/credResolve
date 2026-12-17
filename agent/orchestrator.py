@@ -330,7 +330,9 @@ class AgentOrchestrator:
             raise ValueError("Cannot approve PRD while open stakeholder conflicts remain unresolved.")
 
         status = "APPROVED" if approved else "REJECTED"
-        self.repo.resolve_approval(approval_id, status, approver_id, notes)
+        self.repo.resolve_approval(
+            approval_id, status, approver_id, notes, approver_role=approver_role
+        )
         if approved and bundle["latest_prd"]:
             prd = bundle["latest_prd"]
             self.repo.create_ticket(

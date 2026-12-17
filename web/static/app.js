@@ -13,6 +13,7 @@ let currentCaseId = null;
 let currentBundle = null;
 let allCases = [];
 let selectedPrdVersion = null;
+let selectedChangeFilter = "all";
 let adminMode = false;
 let API_BASE = "";
 
@@ -406,6 +407,7 @@ function renderBundle(b) {
 
   // Tab counts
   document.getElementById("badge-chat").textContent = b.messages.length || "";
+  document.getElementById("badge-changes").textContent = (b.changes || []).length || "";
   const openConflicts = b.conflicts.filter(x => x.status === "OPEN").length;
   const prdBadge = document.getElementById("badge-prd");
   prdBadge.textContent = openConflicts ? `${openConflicts} conflict` : (b.latest_prd ? `v${b.latest_prd.version}` : "");
@@ -529,6 +531,8 @@ function renderBundle(b) {
   }
   document.getElementById("tab-prd").innerHTML = prdHtml.join("") || "<div class='card'>No feature plan or requirement conflicts yet.</div>";
 
+  renderChangeHistoryTab(b);
+
   // Fixes & Tickets
   const engHtml = [];
   if (b.pull_requests.length) {
@@ -618,6 +622,73 @@ function renderBundle(b) {
     </div>`
   ];
   document.getElementById("tab-trace").innerHTML = traceHtml.join("");
+}
+
+function changeGroup(changeType) {
+  if (["code_patched", "code_rolled_back", "pr_created", "pr_reviewed"].includes(changeType)) return "code";
+  if (["prd_saved", "decision_locked", "conflict_recorded", "conflict_resolved"].includes(changeType)) return "plan";
+  if (["approval_requested", "approval_decided", "ticket_created", "ticket_updated", "delivery_validated"].includes(changeType)) return "tickets";
+  return "status";
+}
+
+function renderChangeHistoryTab(b) {
+  const all = (b.changes || []).slice().reverse();
+  const filtered = selectedChangeFilter === "all"
+    ? all
+    : all.filter(ch => changeGroup(ch.change_type) === selectedChangeFilter);
+
+  const filters = [
+    ["all", `All Changes (${all.length})`],
+    ["status", "Status & Context"],
+    ["code", "Code & PRs"],
+    ["plan", "Plans & Conflicts"],
+    ["tickets", "Approvals & Validation"]
+  ];
+
+  const itemsHtml = filtered.map(ch => {
+    const grp = changeGroup(ch.change_type);
+    const tone = ch.change_type === "conflict_recorded" || ch.change_type === "code_rolled_back"
+      ? "type-warn"
+      : grp === "code" ? "type-code" : grp === "plan" ? "type-plan" : "type-status";
+    const isDiff = ch.change_type === "code_patched" && (ch.after_value || "").includes("@@");
+    const beforeAfter = isDiff
+      ? `<details style="margin-top:6px;"><summary class="mono" style="cursor:pointer;">View Patch Diff on ${escapeHtml(ch.target)}</summary><div style="margin-top:8px;">${renderDiff(ch.after_value)}</div></details>`
+      : (ch.before_value || ch.after_value)
+        ? `<div class="diff-values">
+             ${ch.before_value ? `<span class="val-before">Before: ${escapeHtml(ch.before_value)}</span><span>→</span>` : ""}
+             ${ch.after_value ? `<span class="val-after">After: ${escapeHtml(ch.after_value)}</span>` : ""}
+           </div>`
+        : "";
+
+    return `
+      <div class="change-item ${tone}">
+        <div class="change-head">
+          <div>
+            <span class="badge">${escapeHtml(ch.change_type.replace(/_/g, " "))}</span>
+            <span class="mono" style="margin-left:6px;">target: ${escapeHtml(ch.target)}</span>
+          </div>
+          <span class="mono">${escapeHtml(ch.actor_id)} (${escapeHtml(ch.actor_role)}) · ${ch.created_at.slice(0, 19).replace("T", " ")} UTC</span>
+        </div>
+        <div class="change-summary">${escapeHtml(ch.summary)}</div>
+        ${beforeAfter}
+      </div>
+    `;
+  }).join("") || "<p class='mono'>No matching changes recorded yet.</p>";
+
+  document.getElementById("tab-changes").innerHTML = `
+    <div class="card">
+      <div class="panel-head" style="margin-bottom:10px;">
+        <h3>All Changes Performed on This Concern</h3>
+        <span class="mono">Newest first · Append-only history</span>
+      </div>
+      <div class="filter-row">
+        ${filters.map(([key, label]) => `
+          <button class="filter-pill ${selectedChangeFilter === key ? "active" : ""}" onclick="selectedChangeFilter='${key}';renderChangeHistoryTab(currentBundle)">${escapeHtml(label)}</button>
+        `).join("")}
+      </div>
+      <div class="change-timeline">${itemsHtml}</div>
+    </div>
+  `;
 }
 
 async function loadKbAndWorkflow() {

@@ -18,7 +18,7 @@ Users submit requests in natural language across multiple conversation threads (
 - **Ownership & Delivery Verification (`core/ownership.py`):** Scans active cases for pending approvals, PR reviews, clarifications, and blockers via `run_followup_sweep()`, validates merged PR fixes against sandbox tests in `VERIFYING`, and automatically increments `reopen_count` and transitions to `REOPENED` when post-delivery validation fails.
 
 ### 2. Persistence, Tiered Knowledge & Conflict Governance (`storage/`, `knowledge/`)
-- **SQLite WAL + FTS5 Schema (`storage/schema.sql`, `storage/database.py`):** Stores `cases`, `case_context`, `conversations`, `messages`, append-only `classification_history`, immutable `prd_versions`, `agreed_decisions`, `conflicts`, `pull_requests`, `tickets`, `approvals`, `ai_feedback`, `followup_nudges`, and `audit_events`.
+- **SQLite WAL + FTS5 Schema (`storage/schema.sql`, `storage/database.py`):** Stores `cases`, `case_context`, `conversations`, `messages`, append-only `case_changes` (every status, context, classification, code patch/rollback, PR, PRD, decision, conflict, approval, ticket, and validation mutation with before/after values), append-only `classification_history`, immutable `prd_versions`, `agreed_decisions`, `conflicts`, `pull_requests`, `tickets`, `approvals`, `ai_feedback`, `followup_nudges`, and `audit_events`.
 - **No Silent Overwrites on Requirements:** Confirmed decisions are written to `agreed_decisions` with `status = 'LOCKED'`. Contradictory stakeholder inputs or policy violations trigger `detect_and_record_conflict`, pausing execution in `BLOCKED_ON_CONFLICT` until an authorized `pm` or `compliance_admin` resolves it (marking any overridden decision `SUPERSEDED`, never erasing history).
 - **Tiered Hybrid Retrieval (`storage/knowledge.py`, `knowledge/seed_knowledge.py`):** Combines SQLite FTS5 BM25, `scikit-learn` TF-IDF cosine similarity, and authority tiers (`1` = business/compliance rules, `2` = product docs & feedback lessons, `3` = resolved bugs, `4` = historical PRDs). Filters out `deprecated`/`superseded` specs by default while surfacing explicit deprecation warnings, and detects duplicate incoming cases via TF-IDF similarity.
 
@@ -30,7 +30,7 @@ Users submit requests in natural language across multiple conversation threads (
 ### 4. Control Plane API & Operational Web Console (`app.py`, `web/`)
 - **Flask REST API (`app.py`, `wsgi.py`):** Serves endpoints for case lifecycle, multi-thread messaging, conflict resolution, PRD approvals, PR reviews, ticket completion, delivery confirmation/reopening, human feedback submission, follow-up sweeps, knowledge search, live `workflows.yaml` viewing/updating, failure injection toggling, evaluation execution, and `/healthz` readiness checks. Wraps responses with `ProxyFix`, security headers, and configurable CORS (`CORS_ALLOW_ORIGIN`).
 - **Progressive-Disclosure Web Console (`web/`):** Zero-build HTML/CSS/ES6 UI designed for clarity:
-  - **Simple User View (default):** Focused *"What concern or request can we help you with?"* composer, starter tags, clickable sample cases, visual 5-step progress stepper (`Received` → `Clarify & Check` → `Fix or Plan` → `Review & Verify` → `Closed`), plain-English next-action banner, quick-reply suggestions, inline fixed/reopen confirmation, and Light/Dark theme toggle.
+  - **Simple User View (default):** Focused *"What concern or request can we help you with?"* composer, starter tags, clickable sample cases, visual 5-step progress stepper (`Received` → `Clarify & Check` → `Fix or Plan` → `Review & Verify` → `Closed`), plain-English next-action banner, a user-visible **Change History** timeline (`Before → After` diffs and sandbox code patches), quick-reply suggestions, inline fixed/reopen confirmation, and Light/Dark theme toggle.
   - **Admin & Demo Tools (`Admin & Demo Tools: On`):** Reveals role & user switching, fault simulation (`test_failure`, `tool_timeout`, `db_error`, `invalid_llm_json`), follow-up sweeps, live eval runner, Audit & Reclassification trace table, and live `workflows.yaml` editor.
   - **Flexible Serving:** Uses relative static asset paths (`../static/`) and `detectApiBase()` auto-discovery so the page renders cleanly whether served by Flask (`http://127.0.0.1:5050`), VS Code Live Server, or `file://` (with an offline connection banner when the API server is stopped).
 
@@ -160,6 +160,7 @@ For full interactive verification, start `python3 app.py`, open `http://127.0.0.
 
 ### Key API Endpoints
 - `POST /api/cases` — Submit a new request and run initial triage/investigation
+- `GET /api/cases/<case_id>/changes` — Retrieve the chronological change history (`case_changes`) performed on a concern
 - `POST /api/cases/<case_id>/messages` — Post follow-up or multi-stakeholder messages (`requester`, `stakeholder`, `engineering`)
 - `POST /api/cases/<case_id>/conflicts/<conflict_id>/resolve` — Resolve open requirement conflicts (`pm` / `compliance_admin`)
 - `POST /api/cases/<case_id>/approvals/<approval_id>` — Approve/reject PRDs (`pm` / `compliance_admin`)

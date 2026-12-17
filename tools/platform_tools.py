@@ -289,6 +289,21 @@ def build_tool_registry(
         )
         res["fix_attempts"] = attempts
         res["rationale"] = rationale
+        if res.get("ok"):
+            repo.record_change(
+                case_id=case_id,
+                actor_id="agent",
+                actor_role="agent_service",
+                change_type="code_patched",
+                target=file_path,
+                before_value=search_text,
+                after_value=res.get("diff", ""),
+                summary=(
+                    f"Patched {file_path} on branch {res.get('branch')} "
+                    f"(attempt #{attempts}, tests {'passed' if res.get('tests_passed') else 'failed'})"
+                ),
+                metadata={"tests_passed": res.get("tests_passed"), "attempt": attempts, "rationale": rationale},
+            )
         return res
 
     reg.register(
@@ -313,7 +328,18 @@ def build_tool_registry(
     )
 
     def _rollback_sandbox_patch(case_id: str) -> dict[str, Any]:
-        return sandbox.rollback(case_id=case_id)
+        res = sandbox.rollback(case_id=case_id)
+        repo.record_change(
+            case_id=case_id,
+            actor_id="agent",
+            actor_role="agent_service",
+            change_type="code_rolled_back",
+            target=f"fix/{case_id.lower()}",
+            before_value="uncommitted sandbox patch",
+            after_value="clean baseline branch",
+            summary="Rolled back uncommitted sandbox patch edits after test failure",
+        )
+        return res
 
     reg.register(
         ToolSpec(
@@ -418,6 +444,16 @@ def build_tool_registry(
         case_id: str, reason: str, investigation_dossier: dict[str, Any]
     ) -> dict[str, Any]:
         sandbox.rollback(case_id)
+        repo.record_change(
+            case_id=case_id,
+            actor_id="agent",
+            actor_role="agent_service",
+            change_type="code_rolled_back",
+            target=f"fix/{case_id.lower()}",
+            before_value="failed patch candidate",
+            after_value="clean baseline branch",
+            summary="Rolled back sandbox edits before escalating to human engineer",
+        )
         ticket = repo.create_ticket(
             case_id=case_id,
             ticket_type="engineering_bug",
@@ -426,7 +462,12 @@ def build_tool_registry(
             priority="P1",
             investigation_dossier=investigation_dossier,
         )
-        repo.update_case_fields(case_id, status="ESCALATED", waiting_on_role="engineer")
+        repo.update_case_fields(
+            case_id,
+            status="ESCALATED",
+            waiting_on_role="engineer",
+            change_summary=f"Escalated to engineer: {reason}",
+        )
         return {"escalated": True, "ticket": ticket, "reason": reason}
 
     reg.register(

@@ -32,9 +32,9 @@
     v                              v
 +-------------------------------------------------------------------------+
 | Persistent Memory & State (SQLite WAL + FTS5 - storage/schema.sql)      |
-| cases · case_context · conversations · messages · classification_history|
-| prd_versions · agreed_decisions · conflicts · pull_requests · tickets   |
-| approvals · knowledge_items · ai_feedback · followup_nudges · audit_log |
+| cases · case_context · case_changes · conversations · messages            |
+| classification_history · prd_versions · agreed_decisions · conflicts      |
+| pull_requests · tickets · approvals · knowledge_items · audit_events      |
 +-------------------------------------------------------------------------+
 ```
 

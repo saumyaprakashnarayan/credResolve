@@ -135,6 +135,18 @@ class DatabaseRepository:
                 """,
                 (conv_id, case_id, requester_id, description, now),
             )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id=requester_id,
+                actor_role="requester",
+                change_type="status_change",
+                target="case.status",
+                before_value=None,
+                after_value="INTAKE",
+                summary=f"Concern raised: {title}",
+                created_at=now,
+            )
         return self.get_case(case_id)  # type: ignore[return-value]
 
     def get_case(self, case_id: str) -> dict[str, Any] | None:
@@ -149,15 +161,38 @@ class DatabaseRepository:
             rows = conn.execute("SELECT * FROM cases ORDER BY updated_at DESC").fetchall()
             return [dict(r) for r in rows]
 
-    def update_case_fields(self, case_id: str, **fields: Any) -> None:
-        """Update specific columns on a case while always bumping updated_at."""
+    def update_case_fields(
+        self,
+        case_id: str,
+        change_actor_id: str = "agent",
+        change_actor_role: str = "agent_service",
+        change_summary: str | None = None,
+        **fields: Any,
+    ) -> None:
+        """Update specific columns on a case while always bumping updated_at and logging status changes."""
         if not fields:
             return
-        fields["updated_at"] = utc_now_iso()
+        prev = self.get_case(case_id)
+        now = utc_now_iso()
+        fields["updated_at"] = now
         cols = ", ".join(f"{k} = ?" for k in fields)
         vals = list(fields.values()) + [case_id]
         with self.connect() as conn:
             conn.execute(f"UPDATE cases SET {cols} WHERE id = ?", vals)
+            if "status" in fields and prev and prev.get("status") != fields["status"]:
+                self._insert_change(
+                    conn,
+                    case_id=case_id,
+                    actor_id=change_actor_id,
+                    actor_role=change_actor_role,
+                    change_type="status_change",
+                    target="case.status",
+                    before_value=prev.get("status"),
+                    after_value=str(fields["status"]),
+                    summary=change_summary
+                    or f"Status changed from {prev.get('status')} to {fields['status']}",
+                    created_at=now,
+                )
 
     def add_case_usage(self, case_id: str, tokens: int, cost_usd: float, latency_ms: int) -> None:
         """Accumulate LLM token/cost/latency metrics for cost-awareness reporting."""
@@ -250,6 +285,39 @@ class DatabaseRepository:
                     case_id,
                 ),
             )
+            added_or_updated = [
+                k for k, v in merged_facts.items() if current["known_facts"].get(k) != v
+            ]
+            if added_or_updated:
+                self._insert_change(
+                    conn,
+                    case_id=case_id,
+                    actor_id="agent",
+                    actor_role="agent_service",
+                    change_type="context_updated",
+                    target="case.known_facts",
+                    before_value=json.dumps({k: current["known_facts"].get(k) for k in added_or_updated}),
+                    after_value=json.dumps({k: merged_facts[k] for k in added_or_updated}),
+                    summary=f"Captured context details: {', '.join(added_or_updated)}",
+                    created_at=now,
+                )
+            if new_questions != current["open_questions"]:
+                self._insert_change(
+                    conn,
+                    case_id=case_id,
+                    actor_id="agent",
+                    actor_role="agent_service",
+                    change_type="context_updated",
+                    target="case.open_questions",
+                    before_value=f"{len(current['open_questions'])} open question(s)",
+                    after_value=f"{len(new_questions)} open question(s)",
+                    summary=(
+                        "Cleared answered clarification questions"
+                        if len(new_questions) < len(current["open_questions"])
+                        else f"Updated open clarification questions ({len(new_questions)})"
+                    ),
+                    created_at=now,
+                )
         return self.get_case_context(case_id)
 
     # ------------------------------------------------------------------
@@ -376,6 +444,19 @@ class DatabaseRepository:
                 """,
                 (new_label, confidence, now, case_id),
             )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id=triggered_by,
+                actor_role="agent_service",
+                change_type="classification_change",
+                target="case.classification",
+                before_value=prev_label or "unclassified",
+                after_value=f"{new_label} ({round(confidence * 100)}%)",
+                summary=rationale,
+                metadata={"evidence_refs": evidence_refs},
+                created_at=now,
+            )
         return {
             "previous_label": prev_label,
             "new_label": new_label,
@@ -410,6 +491,7 @@ class DatabaseRepository:
     ) -> dict[str, Any]:
         """Insert an immutable PRD version so requirement evolution never erases history."""
         now = utc_now_iso()
+        prev_prd = self.get_latest_prd(case_id)
         with self.connect() as conn:
             row = conn.execute(
                 "SELECT COALESCE(MAX(version), 0) AS max_v FROM prd_versions WHERE case_id = ?",
@@ -423,6 +505,23 @@ class DatabaseRepository:
                 ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (case_id, next_v, json.dumps(sections), author_id, approval_status, now),
+            )
+            prev_sections = prev_prd["sections"] if prev_prd else {}
+            changed_keys = [k for k, v in sections.items() if prev_sections.get(k) != v]
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id=author_id,
+                actor_role="agent_service",
+                change_type="prd_saved",
+                target=f"PRD v{next_v}",
+                before_value=f"v{prev_prd['version']}" if prev_prd else None,
+                after_value=f"v{next_v} ({approval_status})",
+                summary=(
+                    f"Saved PRD v{next_v} ({len(changed_keys)} section(s): {', '.join(changed_keys[:6])})"
+                ),
+                metadata={"changed_sections": changed_keys},
+                created_at=now,
             )
         return self.get_latest_prd(case_id)  # type: ignore[return-value]
 
@@ -467,6 +566,18 @@ class DatabaseRepository:
                 ) VALUES (?, ?, ?, ?, ?, ?, 'LOCKED', ?)
                 """,
                 (dec_id, case_id, topic, statement, agreed_by, agreed_role, now),
+            )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id=agreed_by,
+                actor_role=agreed_role,
+                change_type="decision_locked",
+                target=topic,
+                before_value=None,
+                after_value=statement,
+                summary=f"Locked agreed decision ({dec_id}) on '{topic}'",
+                created_at=now,
             )
             row = conn.execute("SELECT * FROM agreed_decisions WHERE id = ?", (dec_id,)).fetchone()
             return dict(row)  # type: ignore[arg-type]
@@ -521,6 +632,18 @@ class DatabaseRepository:
                     impact_summary,
                     now,
                 ),
+            )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id=incoming_owner,
+                actor_role=incoming_role,
+                change_type="conflict_recorded",
+                target=conflict_id,
+                before_value=existing_position,
+                after_value=incoming_claim,
+                summary=f"Recorded requirement conflict ({conflict_id}): {impact_summary}",
+                created_at=now,
             )
             row = conn.execute("SELECT * FROM conflicts WHERE id = ?", (conflict_id,)).fetchone()
             return dict(row)  # type: ignore[arg-type]
@@ -588,6 +711,30 @@ class DatabaseRepository:
                     """,
                     (new_dec_id, conflict["existing_decision_id"]),
                 )
+                self._insert_change(
+                    conn,
+                    case_id=conflict["case_id"],
+                    actor_id=resolved_by,
+                    actor_role=resolved_role,
+                    change_type="decision_locked",
+                    target=topic,
+                    before_value=conflict["existing_position"],
+                    after_value=conflict["incoming_claim"],
+                    summary=f"Superseded {conflict['existing_decision_id']} with {new_dec_id}",
+                    created_at=now,
+                )
+            self._insert_change(
+                conn,
+                case_id=conflict["case_id"],
+                actor_id=resolved_by,
+                actor_role=resolved_role,
+                change_type="conflict_resolved",
+                target=conflict_id,
+                before_value="OPEN",
+                after_value="RESOLVED (adopted new request)" if adopt_incoming else "RESOLVED (kept agreed decision)",
+                summary=f"Conflict {conflict_id} resolved by {resolved_by}: {resolution_notes}",
+                created_at=now,
+            )
             updated = conn.execute("SELECT * FROM conflicts WHERE id = ?", (conflict_id,)).fetchone()
             return dict(updated)  # type: ignore[arg-type]
 
@@ -628,6 +775,19 @@ class DatabaseRepository:
                     now,
                 ),
             )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id="agent",
+                actor_role="agent_service",
+                change_type="pr_created",
+                target=pr_id,
+                before_value=None,
+                after_value=f"{branch_name} (tests={'PASS' if tests_passed else 'FAIL'})",
+                summary=f"Opened Pull Request {pr_id}: {title}",
+                metadata={"root_cause": root_cause},
+                created_at=now,
+            )
             row = conn.execute("SELECT * FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
             return dict(row)  # type: ignore[arg-type]
 
@@ -644,10 +804,24 @@ class DatabaseRepository:
         """Update pull request review outcome (MERGED / REJECTED / ROLLED_BACK)."""
         now = utc_now_iso()
         with self.connect() as conn:
+            prev = conn.execute("SELECT * FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
             conn.execute(
                 "UPDATE pull_requests SET status = ?, reviewer_id = ?, updated_at = ? WHERE id = ?",
                 (status, reviewer_id, now, pr_id),
             )
+            if prev:
+                self._insert_change(
+                    conn,
+                    case_id=prev["case_id"],
+                    actor_id=reviewer_id,
+                    actor_role="engineer",
+                    change_type="pr_reviewed",
+                    target=pr_id,
+                    before_value=prev["status"],
+                    after_value=status,
+                    summary=f"Pull Request {pr_id} {status.lower()} by {reviewer_id}",
+                    created_at=now,
+                )
             row = conn.execute("SELECT * FROM pull_requests WHERE id = ?", (pr_id,)).fetchone()
             return self._row_to_dict(row)
 
@@ -690,6 +864,18 @@ class DatabaseRepository:
                     now,
                 ),
             )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id="agent",
+                actor_role="agent_service",
+                change_type="ticket_created",
+                target=tkt_id,
+                before_value=None,
+                after_value=f"{status} ({priority})",
+                summary=f"Created {ticket_type} ticket {tkt_id}: {title}",
+                created_at=now,
+            )
             row = conn.execute("SELECT * FROM tickets WHERE id = ?", (tkt_id,)).fetchone()
             return self._decode_ticket(row)  # type: ignore[arg-type]
 
@@ -710,15 +896,34 @@ class DatabaseRepository:
             return [self._decode_ticket(r) for r in rows]
 
     def update_ticket_status(
-        self, ticket_id: str, status: str, blocker_reason: str | None = None
+        self,
+        ticket_id: str,
+        status: str,
+        blocker_reason: str | None = None,
+        actor_id: str = "engineer",
+        actor_role: str = "engineer",
     ) -> dict[str, Any] | None:
         """Update engineering ticket lifecycle status."""
         now = utc_now_iso()
         with self.connect() as conn:
+            prev = conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
             conn.execute(
                 "UPDATE tickets SET status = ?, blocker_reason = ?, updated_at = ? WHERE id = ?",
                 (status, blocker_reason, now, ticket_id),
             )
+            if prev and prev["status"] != status:
+                self._insert_change(
+                    conn,
+                    case_id=prev["case_id"],
+                    actor_id=actor_id,
+                    actor_role=actor_role,
+                    change_type="ticket_updated",
+                    target=ticket_id,
+                    before_value=prev["status"],
+                    after_value=status,
+                    summary=f"Ticket {ticket_id} moved from {prev['status']} to {status}",
+                    created_at=now,
+                )
             row = conn.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
             return self._decode_ticket(row) if row else None
 
@@ -735,6 +940,18 @@ class DatabaseRepository:
                 """,
                 (app_id, case_id, artifact_type, target_role, now, now),
             )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id="agent",
+                actor_role="agent_service",
+                change_type="approval_requested",
+                target=app_id,
+                before_value=None,
+                after_value=f"PENDING ({target_role})",
+                summary=f"Requested {target_role} approval ({app_id}) for {artifact_type}",
+                created_at=now,
+            )
             row = conn.execute("SELECT * FROM approvals WHERE id = ?", (app_id,)).fetchone()
             return dict(row)  # type: ignore[arg-type]
 
@@ -748,11 +965,17 @@ class DatabaseRepository:
             return [dict(r) for r in rows]
 
     def resolve_approval(
-        self, approval_id: str, status: str, approver_id: str, notes: str = ""
+        self,
+        approval_id: str,
+        status: str,
+        approver_id: str,
+        notes: str = "",
+        approver_role: str = "pm",
     ) -> dict[str, Any] | None:
         """Record stakeholder approval or rejection decision."""
         now = utc_now_iso()
         with self.connect() as conn:
+            prev = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
             conn.execute(
                 """
                 UPDATE approvals
@@ -761,6 +984,19 @@ class DatabaseRepository:
                 """,
                 (status, approver_id, notes, now, approval_id),
             )
+            if prev:
+                self._insert_change(
+                    conn,
+                    case_id=prev["case_id"],
+                    actor_id=approver_id,
+                    actor_role=approver_role,
+                    change_type="approval_decided",
+                    target=approval_id,
+                    before_value=prev["status"],
+                    after_value=status,
+                    summary=f"Approval {approval_id} marked {status} by {approver_id}",
+                    created_at=now,
+                )
             row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
             return self._row_to_dict(row)
 
@@ -785,6 +1021,18 @@ class DatabaseRepository:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (fb_id, case_id, ai_action, human_correction, reason, submitted_by, submitted_role, now),
+            )
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id=submitted_by,
+                actor_role=submitted_role,
+                change_type="feedback_recorded",
+                target=fb_id,
+                before_value=ai_action,
+                after_value=human_correction,
+                summary=f"Recorded human correction ({fb_id}) for continuous learning",
+                created_at=now,
             )
             row = conn.execute("SELECT * FROM ai_feedback WHERE id = ?", (fb_id,)).fetchone()
             return dict(row)  # type: ignore[arg-type]
@@ -891,6 +1139,94 @@ class DatabaseRepository:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    # ------------------------------------------------------------------
+    # Unified Change History (User-Facing Mutation Ledger)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _insert_change(
+        conn: sqlite3.Connection,
+        case_id: str,
+        actor_id: str,
+        actor_role: str,
+        change_type: str,
+        target: str,
+        before_value: str | None,
+        after_value: str | None,
+        summary: str,
+        metadata: dict[str, Any] | None = None,
+        created_at: str | None = None,
+    ) -> None:
+        conn.execute(
+            """
+            INSERT INTO case_changes (
+                case_id, actor_id, actor_role, change_type, target,
+                before_value, after_value, summary, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                case_id,
+                actor_id,
+                actor_role,
+                change_type,
+                target,
+                before_value,
+                after_value,
+                summary,
+                json.dumps(metadata or {}),
+                created_at or utc_now_iso(),
+            ),
+        )
+
+    def record_change(
+        self,
+        case_id: str,
+        actor_id: str,
+        actor_role: str,
+        change_type: str,
+        target: str,
+        summary: str,
+        before_value: str | None = None,
+        after_value: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Append an explicit user-visible change record for a raised concern."""
+        now = utc_now_iso()
+        with self.connect() as conn:
+            self._insert_change(
+                conn,
+                case_id=case_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                change_type=change_type,
+                target=target,
+                before_value=before_value,
+                after_value=after_value,
+                summary=summary,
+                metadata=metadata,
+                created_at=now,
+            )
+            row = conn.execute(
+                "SELECT * FROM case_changes WHERE case_id = ? ORDER BY id DESC LIMIT 1",
+                (case_id,),
+            ).fetchone()
+            d = dict(row)  # type: ignore[arg-type]
+            d["metadata"] = json.loads(d.pop("metadata_json"))
+            return d
+
+    def get_case_changes(self, case_id: str) -> list[dict[str, Any]]:
+        """Return chronological history of all changes performed on a concern."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM case_changes WHERE case_id = ? ORDER BY id ASC",
+                (case_id,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["metadata"] = json.loads(d.pop("metadata_json"))
+                out.append(d)
+            return out
+
     def get_case_bundle(self, case_id: str) -> dict[str, Any] | None:
         """Assemble full state view of a case for UI rendering, agent context, and evals."""
         case = self.get_case(case_id)
@@ -900,6 +1236,7 @@ class DatabaseRepository:
             "case": case,
             "context": self.get_case_context(case_id),
             "messages": self.get_messages(case_id),
+            "changes": self.get_case_changes(case_id),
             "classification_history": self.get_classification_history(case_id),
             "latest_prd": self.get_latest_prd(case_id),
             "prd_versions": self.get_prd_versions(case_id),

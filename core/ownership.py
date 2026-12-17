@@ -79,14 +79,28 @@ class OwnershipEngine:
         self.repo.update_pr_status(pr_id, new_pr_status, reviewer_id)
 
         if not merge:
-            self.repo.update_case_fields(case_id, status="REOPENED", waiting_on_role="agent_service")
+            self.repo.update_case_fields(
+                case_id,
+                status="REOPENED",
+                waiting_on_role="agent_service",
+                change_actor_id=reviewer_id,
+                change_actor_role=reviewer_role,
+                change_summary=f"PR {pr_id} rejected by {reviewer_id}; case reopened",
+            )
             self.repo.add_message(
                 case_id, "agent", "agent_service", f"PR `{pr_id}` was rejected by `{reviewer_id}`; case reopened for revision."
             )
             return self.repo.get_case_bundle(case_id)  # type: ignore[return-value]
 
         # Delivered -> Verify automatically via sandbox test runner!
-        self.repo.update_case_fields(case_id, status="VERIFYING", waiting_on_role="requester")
+        self.repo.update_case_fields(
+            case_id,
+            status="VERIFYING",
+            waiting_on_role="requester",
+            change_actor_id=reviewer_id,
+            change_actor_role=reviewer_role,
+            change_summary=f"PR {pr_id} merged; awaiting requester confirmation",
+        )
         test_check = self.sandbox.run_tests(case_id, test_target="sandbox_app/tests/test_collections.py")
         self.repo.log_audit(
             trace_id=trace_id,
@@ -109,8 +123,15 @@ class OwnershipEngine:
         """Move case to VERIFYING when engineering finishes a ticket."""
         trace_id = short_id("TRC")
         self.guard.require_permission(actor_id, actor_role, "update_ticket", trace_id=trace_id, case_id=case_id)
-        self.repo.update_ticket_status(ticket_id, "DONE")
-        self.repo.update_case_fields(case_id, status="VERIFYING", waiting_on_role="requester")
+        self.repo.update_ticket_status(ticket_id, "DONE", actor_id=actor_id, actor_role=actor_role)
+        self.repo.update_case_fields(
+            case_id,
+            status="VERIFYING",
+            waiting_on_role="requester",
+            change_actor_id=actor_id,
+            change_actor_role=actor_role,
+            change_summary=f"Ticket {ticket_id} completed; ready for requester validation",
+        )
         self.repo.add_message(
             case_id,
             "agent",
@@ -131,18 +152,57 @@ class OwnershipEngine:
             raise ValueError(f"Case {case_id} not found")
 
         if resolved:
-            self.repo.update_case_fields(case_id, status="CLOSED", waiting_on_role=None)
+            self.repo.update_case_fields(
+                case_id,
+                status="CLOSED",
+                waiting_on_role=None,
+                change_actor_id=actor_id,
+                change_actor_role=actor_role,
+                change_summary=f"Resolution confirmed by {actor_id}; concern closed",
+            )
+            self.repo.record_change(
+                case_id=case_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                change_type="delivery_validated",
+                target="case.resolution",
+                before_value="VERIFYING",
+                after_value="CONFIRMED_RESOLVED",
+                summary=notes or f"Requester {actor_id} confirmed the fix resolved the concern",
+            )
             self.repo.add_message(
                 case_id, "agent", "agent_service", f"Resolution confirmed by `{actor_id}`. Case closed cleanly."
             )
         else:
             new_reopens = int(case["reopen_count"]) + 1
             self.repo.update_case_fields(
-                case_id, status="REOPENED", waiting_on_role="agent_service", reopen_count=new_reopens
+                case_id,
+                status="REOPENED",
+                waiting_on_role="agent_service",
+                reopen_count=new_reopens,
+                change_actor_id=actor_id,
+                change_actor_role=actor_role,
+                change_summary=f"Reopened by {actor_id}: {notes or 'validation failed'}",
+            )
+            self.repo.record_change(
+                case_id=case_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                change_type="delivery_validated",
+                target="case.resolution",
+                before_value="VERIFYING",
+                after_value=f"REOPENED (#{new_reopens})",
+                summary=notes or f"Requester {actor_id} reported the issue still persists",
             )
             for t in self.repo.get_tickets(case_id):
                 if t["status"] == "DONE":
-                    self.repo.update_ticket_status(t["id"], "REOPENED", blocker_reason=notes or "Validation failed")
+                    self.repo.update_ticket_status(
+                        t["id"],
+                        "REOPENED",
+                        blocker_reason=notes or "Validation failed",
+                        actor_id=actor_id,
+                        actor_role=actor_role,
+                    )
             self.repo.add_message(
                 case_id,
                 "agent",

@@ -231,3 +231,18 @@ CREATE TABLE IF NOT EXISTS followup_nudges (
     message TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+-- Unified user-facing change history: tracks every mutation performed on a concern.
+CREATE TABLE IF NOT EXISTS case_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    target TEXT NOT NULL,
+    before_value TEXT,
+    after_value TEXT,
+    summary TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);

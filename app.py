@@ -164,6 +164,12 @@ def create_app(
             return jsonify({"error": "Case not found"}), 404
         return jsonify(bundle)
 
+    @app.get("/api/cases/<case_id>/changes")
+    def get_case_changes(case_id: str):
+        if not repo.get_case(case_id):
+            return jsonify({"error": "Case not found"}), 404
+        return jsonify({"case_id": case_id, "changes": repo.get_case_changes(case_id)})
+
     @app.post("/api/cases/<case_id>/messages")
     def post_message(case_id: str):
         body = request.get_json(force=True) or {}
