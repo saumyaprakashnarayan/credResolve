@@ -14,5 +14,4 @@
    - The Admin & Demo Tools bar lets evaluators switch roles (`requester`, `pm`, `engineer`, `compliance_admin`) in-browser without login tokens to verify RBAC enforcement, and `CORS_ALLOW_ORIGIN` defaults to `*` so local static/Live-Server previews can reach the API. Multi-user production deployment requires signed JWT/SSO identity middleware and restricting `CORS_ALLOW_ORIGIN` to trusted domains.
 7. **Lexical/TF-IDF Semantic Retrieval Ceiling:**
    - Hybrid SQLite FTS5 + `scikit-learn` TF-IDF excels at exact error codes (`ERR_WA_TEMPLATE_404`, `RULE-COMP-001`) offline, but pure paraphrase queries without overlapping terms would benefit from dense neural embeddings (`pgvector`).
-8. **Demo Video Not Included:**
-   - A recorded walkthrough video is not generated in the repository; live evaluation can run directly via `python3 app.py` or `docker compose up --build`.
+
